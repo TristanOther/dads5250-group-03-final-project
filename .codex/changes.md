@@ -1,0 +1,3 @@
+2026-12-15 08:57 America/Sao_Paulo | dads5250-group-03-final-project | Set up Streamlit project and README | Added app.py starter page, requirements.txt, .gitignore, and README.md with local setup and team integration notes.
+2026-12-15 09:02 America/Sao_Paulo | dads5250-group-03-final-project | Create clean Town-inspired frontend | Restyled app.py with a responsive workspace preview and task panel; added .streamlit/config.toml theme colors and updated README.md.
+2026-12-15 09:03 America/Sao_Paulo | dads5250-group-03-final-project | Use the project name from the proposal | Updated app.py visible branding, browser title, assistant label, and internal CSS class prefix from Daylight to AI Productivity Assistant/assistant.
