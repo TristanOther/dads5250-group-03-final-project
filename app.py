@@ -4,6 +4,9 @@ from uuid import uuid4
 
 import streamlit as st
 
+# Import the chat service helper.
+from src.chat_service import process_chat
+
 
 st.set_page_config(
     page_title="AI Productivity Assistant",
@@ -45,6 +48,8 @@ if "page" not in st.session_state:
     st.session_state.page = "Conversation"
 if "active_task_id" not in st.session_state:
     st.session_state.active_task_id = None
+if "pending_tasks" not in st.session_state:
+    st.session_state.pending_tasks = []
 
 
 def show_page(name):
@@ -75,11 +80,41 @@ def local_reply(message, task):
         "below, then return here to discuss its progress. AI task breakdown is not connected yet."
     )
 
+def get_ai_reply(message, task_id=None):
+    """Process a message using the AI chat service."""
+
+    history = [
+        {"role": item["role"], "content": item["content"]}
+        for item in st.session_state.messages
+        if item["task_id"] == task_id
+    ]
+
+    return process_chat(message, history)
+
 ###########################
 
 def send_example(message):
-    st.session_state.messages.append({"role": "user", "content": message, "task_id": None})
-    st.session_state.messages.append({"role": "assistant", "content": local_reply(message, None), "task_id": None})
+    try:
+        response = get_ai_reply(message)
+
+        st.session_state.messages.append({
+            "role": "user",
+            "content": message,
+            "task_id": None
+        })
+
+        st.session_state.messages.append({
+            "role": "assistant",
+            "content": response.message,
+            "task_id": None
+        })
+
+        st.session_state.pending_tasks = [
+            task.model_dump() for task in response.tasks
+        ]
+
+    except (ValueError, RuntimeError) as error:
+        st.error(str(error))
 
 
 st.html(
@@ -158,13 +193,69 @@ if page == "Conversation":
     with st.container():
         prompt = st.chat_input("What would you like to work on?")
     if prompt and prompt.strip():
-        st.session_state.messages.append(
-            {"role": "user", "content": prompt.strip(), "task_id": st.session_state.active_task_id}
-        )
-        st.session_state.messages.append(
-            {"role": "assistant", "content": local_reply(prompt.strip(), active_task), "task_id": st.session_state.active_task_id}
-        )
-        st.rerun()
+        try:
+            response = get_ai_reply(
+                prompt.strip(),
+                st.session_state.active_task_id
+            )
+
+            st.session_state.messages.append({
+                "role": "user",
+                "content": prompt.strip(),
+                "task_id": st.session_state.active_task_id
+            })
+
+            st.session_state.messages.append({
+                "role": "assistant",
+                "content": response.message,
+                "task_id": st.session_state.active_task_id
+            })
+
+            # Save suggested tasks for the UI to handle.
+            st.session_state.pending_tasks = [
+                task.model_dump()
+                for task in response.tasks
+            ]
+
+            st.rerun()
+
+        except (ValueError, RuntimeError) as error:
+            st.error(str(error))
+    if st.session_state.pending_tasks:
+        st.subheader("Suggested Tasks")
+
+        for index, task in enumerate(st.session_state.pending_tasks):
+            with st.container(border=True):
+                st.write(f"**{task['title']}**")
+
+                if task["priority"]:
+                    st.caption(f"Priority: {task['priority']}")
+
+                if task["deadline"]:
+                    st.caption(f"Deadline: {task['deadline']}")
+
+                for step in task["steps"]:
+                    st.write(f"- {step}")
+
+                if st.button(
+                    "Add to my tasks",
+                    key=f"approve_task_{index}"
+                ):
+                    st.session_state.tasks.append({
+                        "id": str(uuid4()),
+                        "title": task["title"],
+                        "done": False,
+                        "source_message": None,
+                        "priority": task["priority"],
+                        "deadline": task["deadline"],
+                        "steps": [
+                            {"title": step, "done": False}
+                            for step in task["steps"]
+                        ]
+                    })
+
+                    st.session_state.pending_tasks.pop(index)
+                    st.rerun()
     st.html('<div class="app-footer">Plan smarter. Make progress. Stay accountable.</div>')
 
 elif page == "Tasks":
