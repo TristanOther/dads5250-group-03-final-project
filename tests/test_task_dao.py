@@ -8,15 +8,153 @@ from tempfile import TemporaryDirectory
 from uuid import UUID, uuid4
 
 from src.database import get_connection, initialize_database
-from src.task_dao import create_task, get_all_tasks, get_task
+from src.task_dao import (
+    add_step, create_task, delete_step, delete_task, get_all_tasks, get_task,
+    update_step, update_task,
+)
 
 
-class TaskDAOTests(unittest.TestCase):
+class TemporaryDatabaseTestCase(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory())
         self.path = Path(directory) / "tasks.db"
         initialize_database(self.path)
 
+
+class TaskManagementTests(TemporaryDatabaseTestCase):
+    def setUp(self):
+        super().setUp()
+        self.task = create_task({
+            "title": "Presentation",
+            "priority": "low",
+            "deadline": "2026-12-20T12:00:00Z",
+            "source_message": "Prepare slides",
+            "steps": [{"title": "Outline"}],
+        }, self.path)
+        self.task_id = self.task["id"]
+        self.step = self.task["steps"][0]
+        self.step_id = self.step["id"]
+
+    def assert_saved(self, result, expected):
+        self.assertEqual(result, expected)
+        self.assertEqual(get_task(self.task_id, self.path), expected)
+
+    def test_partial_task_updates_preserve_other_fields_and_steps(self):
+        expected = self.task
+        for changes in [
+            {"title": "Evan's slides"},
+            {"deadline": "2026-12-21T09:00:00-05:00", "priority": "high"},
+            {"source_message": "Revise slides"},
+            {"priority": None, "deadline": None, "source_message": None},
+        ]:
+            expected = expected | changes
+            self.assert_saved(update_task(self.task_id, changes, self.path), expected)
+
+    def test_complete_and_reopen_task(self):
+        for status in ("completed", "in_progress"):
+            result = update_task(self.task_id, {"status": status}, self.path)
+            self.assert_saved(result, self.task | {"status": status})
+
+    def test_task_deletion_cascades_only_to_its_steps(self):
+        other = create_task({"title": "Other", "steps": [{"title": "Keep"}]}, self.path)
+        self.assertIs(delete_task(self.task_id, self.path), True)
+        self.assertIs(delete_task(self.task_id, self.path), False)
+        self.assertEqual(get_all_tasks(self.path), [other])
+        with closing(get_connection(self.path)) as connection:
+            rows = connection.execute("SELECT task_id FROM steps").fetchall()
+            self.assertEqual(rows, [(other["id"],)])
+
+    def test_append_after_middle_deletion(self):
+        second = {"id": str(uuid4()), "title": "Draft", "done": True}
+        result = add_step(self.task_id, second, self.path)
+        self.assert_saved(result, self.task | {"steps": [self.step, second]})
+        third = add_step(self.task_id, {"title": "Review"}, self.path)["steps"][-1]
+        self.assertEqual(UUID(third["id"]).version, 4)
+        self.assertIs(third["done"], False)
+        result = delete_step(self.task_id, second["id"], self.path)
+        self.assert_saved(result, self.task | {"steps": [self.step, third]})
+        last = {"id": str(uuid4()), "title": "Submit", "done": False}
+        result = add_step(self.task_id, last, self.path)
+        self.assert_saved(result, self.task | {"steps": [self.step, third, last]})
+
+    def test_delete_only_step_then_add_first_step(self):
+        result = delete_step(self.task_id, self.step_id, self.path)
+        self.assert_saved(result, self.task | {"steps": []})
+        result = add_step(self.task_id, {"title": "Start over"}, self.path)
+        self.assertEqual([s["title"] for s in result["steps"]], ["Start over"])
+        self.assertEqual(get_task(self.task_id, self.path), result)
+
+    def test_step_changes_never_complete_task(self):
+        expected_step = self.step
+        for changes in [{"done": True}, {"title": "Write outline"}, {"done": False}]:
+            expected_step = expected_step | changes
+            result = update_step(self.task_id, self.step_id, changes, self.path)
+            self.assert_saved(result, self.task | {"steps": [expected_step]})
+            self.assertIs(result["steps"][0]["done"], expected_step["done"])
+
+    def test_missing_records(self):
+        missing = str(uuid4())
+        self.assertIsNone(update_task(missing, {"title": "Missing"}, self.path))
+        self.assertIs(delete_task(missing, self.path), False)
+        self.assertIsNone(add_step(missing, {"title": "Missing"}, self.path))
+        for task_id, step_id in [(missing, self.step_id), (self.task_id, missing)]:
+            self.assertIsNone(update_step(task_id, step_id, {"done": True}, self.path))
+            self.assertIsNone(delete_step(task_id, step_id, self.path))
+        self.assertEqual(get_all_tasks(self.path), [self.task])
+
+    def test_step_cannot_be_changed_through_another_task(self):
+        other = create_task({"title": "Other"}, self.path)
+        self.assertIsNone(update_step(other["id"], self.step_id, {"done": True}, self.path))
+        self.assertIsNone(delete_step(other["id"], self.step_id, self.path))
+        self.assertEqual(get_all_tasks(self.path), [self.task, other])
+
+    def test_invalid_ids(self):
+        for function, args in [
+            (update_task, ("bad", {"title": "New"})),
+            (delete_task, ("bad",)),
+            (add_step, ("bad", {"title": "New"})),
+            (add_step, (self.task_id, {"id": "bad", "title": "New"})),
+            (update_step, ("bad", self.step_id, {"done": True})),
+            (update_step, (self.task_id, "bad", {"done": True})),
+            (delete_step, ("bad", self.step_id)),
+            (delete_step, (self.task_id, "bad")),
+        ]:
+            with self.subTest(function=function.__name__, args=args):
+                with self.assertRaises(ValueError):
+                    function(*args, db_path=self.path)
+        self.assertEqual(get_all_tasks(self.path), [self.task])
+
+    def test_invalid_and_protected_task_fields(self):
+        for changes in [
+            None, {}, [], {"title": " "}, {"priority": 1}, {"deadline": False},
+            {"source_message": []}, {"status": None}, {"steps": []},
+            {"title": "New", "id": str(uuid4())}, {"created_at": "now"},
+            {"updated_at": "now"}, {"unknown": True}, {"done": False},
+        ]:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                update_task(self.task_id, changes, self.path)
+        self.assertEqual(get_all_tasks(self.path), [self.task])
+
+    def test_invalid_and_protected_step_fields(self):
+        for changes in [
+            {}, None, {"title": ""}, {"done": 1}, {"done": "false"}, {"position": 4},
+            {"id": str(uuid4())}, {"task_id": str(uuid4())}, {"unknown": None},
+            {"title": "New", "updated_at": "now"},
+        ]:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                update_step(self.task_id, self.step_id, changes, self.path)
+        self.assertEqual(get_all_tasks(self.path), [self.task])
+
+    def test_constraint_failures_preserve_records(self):
+        for changes in [{"priority": "urgent"}, {"status": "cancelled"}]:
+            with self.assertRaises(sqlite3.IntegrityError):
+                update_task(self.task_id, {"title": "Discard", **changes}, self.path)
+        with self.assertRaises(sqlite3.IntegrityError):
+            add_step(self.task_id, self.step, self.path)
+        self.assertEqual(get_all_tasks(self.path), [self.task])
+
+
+class TaskDAOTests(TemporaryDatabaseTestCase):
     def test_empty_database(self):
         self.assertEqual(get_all_tasks(self.path), [])
 
