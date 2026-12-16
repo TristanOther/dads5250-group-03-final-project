@@ -7,6 +7,7 @@ import streamlit as st
 
 # Import the chat service helper.
 from src.chat_service import process_chat
+from src.chat_validation import TaskSuggestion
 
 
 st.set_page_config(
@@ -94,18 +95,19 @@ def get_ai_reply(message, task_id=None):
     return process_chat(message, history)
 
 
-def save_suggested_task(message, task_index):
-    """Save one confirmed suggestion and remove it from its draft reply."""
-    task = message["suggested_tasks"].pop(task_index)
+def save_suggested_task(message, task_index, draft):
+    """Save a reviewed draft, then remove only that suggestion from the reply."""
+    task = TaskSuggestion.model_validate(draft)
     st.session_state.tasks.append({
         "id": str(uuid4()),
-        "title": task["title"],
+        "title": task.title,
         "done": False,
         "source_message": message.get("source_message"),
-        "priority": task["priority"],
-        "deadline": task["deadline"],
-        "steps": [{"title": step, "done": False} for step in task["steps"]],
+        "priority": task.priority,
+        "deadline": task.deadline,
+        "steps": [{"title": step, "done": False} for step in task.steps],
     })
+    message["suggested_tasks"].pop(task_index)
 
 def send_example(message):
     st.session_state.example_prompt = message
@@ -181,15 +183,35 @@ if page == "Conversation":
                 if suggestions:
                     with st.popover("＋ Create task"):
                         for task_index, task in enumerate(suggestions):
-                            st.markdown(f"**{task['title']}**")
-                            details = [value for value in (task.get("priority"), task.get("deadline")) if value]
-                            if details:
-                                st.caption(" · ".join(details))
-                            for step in task["steps"]:
-                                st.markdown(f"- {step}")
-                            if st.button("Add to my tasks", key=f"approve_task_{index}_{task_index}"):
-                                save_suggested_task(message, task_index)
-                                st.rerun()
+                            with st.form(key=f"review_task_{index}_{task_index}"):
+                                st.caption("Review this suggestion before saving")
+                                title = st.text_input("Task title", value=task["title"])
+                                priority_options = ["Not set", "Low", "Medium", "High"]
+                                current_priority = (task.get("priority") or "Not set").title()
+                                priority = st.selectbox(
+                                    "Priority", priority_options,
+                                    index=priority_options.index(current_priority),
+                                )
+                                deadline = st.text_input(
+                                    "Deadline (YYYY-MM-DD, optional)",
+                                    value=task.get("deadline") or "",
+                                )
+                                steps = st.text_area(
+                                    "Steps (one per line)", value="\n".join(task["steps"]),
+                                )
+                                approved = st.form_submit_button("Add to my tasks")
+                            if approved:
+                                try:
+                                    save_suggested_task(message, task_index, {
+                                        "title": title,
+                                        "priority": None if priority == "Not set" else priority.lower(),
+                                        "deadline": deadline.strip() or None,
+                                        "steps": [step.strip() for step in steps.splitlines() if step.strip()],
+                                    })
+                                except ValueError:
+                                    st.error("Enter a task title and a valid deadline (YYYY-MM-DD), if provided.")
+                                else:
+                                    st.rerun()
 
     if prompt and prompt.strip():
         prompt = prompt.strip()
