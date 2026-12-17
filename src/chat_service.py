@@ -4,9 +4,10 @@ from src.chat_validation import validate_input, validate_output
 # Import agent prompting function.
 from src.chat_agent import prompt_agent
 
-def process_chat(message, history=None):
+def process_chat(message, history=None, document_context=""):
     """
     Main chat helper function.
+    Processes chat message with optional document upload.
 
     Workflow:
         1. Validate user input
@@ -22,8 +23,15 @@ def process_chat(message, history=None):
         # Step 1: Input validation
         message, history = validate_input(message, history)
 
+        if not isinstance(document_context, str):
+            raise ValueError("Invalid document context.")
+
         # Step 2: Prompt AI agent
-        response = prompt_agent(message, history)
+        response = prompt_agent(
+            message,
+            history,
+            document_context
+        )
 
         # Step 3: Output validation
         response = validate_output(response)
