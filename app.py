@@ -2,12 +2,13 @@
 
 from html import escape
 from uuid import uuid4
-
 import streamlit as st
+import hashlib
 
 # Import the chat service helper.
 from src.chat_service import process_chat
 from src.chat_validation import TaskSuggestion
+from src.document_service import (extract_document_text, build_document_context)
 
 
 st.set_page_config(
@@ -72,6 +73,10 @@ if "active_task_id" not in st.session_state:
     st.session_state.active_task_id = None
 if "example_prompt" not in st.session_state:
     st.session_state.example_prompt = None
+if "documents" not in st.session_state:
+    st.session_state.documents = {}
+if "upload_versions" not in st.session_state:
+    st.session_state.upload_versions = {}
 
 
 def show_page(name):
@@ -92,7 +97,17 @@ def get_ai_reply(message, task_id=None):
         if item["task_id"] == task_id
     ]
 
-    return process_chat(message, history)
+    # Get documents associated with this conversation.
+    documents = st.session_state.documents.get(task_id, [])
+
+    # Convert uploaded documents into AI-readable context.
+    document_context = build_document_context(documents)
+
+    return process_chat(
+        message,
+        history,
+        document_context
+    )
 
 
 def save_suggested_task(message, task_index, draft):
@@ -146,6 +161,104 @@ if page == "Conversation":
         if st.button("Back to general conversation"):
             st.session_state.active_task_id = None
             st.rerun()
+
+
+    # -----------------------------------------
+    # DOCUMENT UPLOAD
+    # -----------------------------------------
+
+    current_task_id = st.session_state.active_task_id
+
+    # Get documents associated with this conversation.
+    conversation_documents = st.session_state.documents.setdefault(
+        current_task_id, []
+    )
+
+    # Unique key for the upload widget.
+    upload_version = st.session_state.upload_versions.get(
+        current_task_id, 0
+    )
+
+    conversation_key = current_task_id or "general"
+
+    with st.expander("📎 Attach documents", expanded=False):
+
+        st.caption(
+            "Upload assignments, project instructions, or other "
+            "documents to give your AI assistant additional context."
+        )
+
+        uploaded_files = st.file_uploader(
+            "Choose documents",
+            type=["pdf", "docx", "txt", "md"],
+            accept_multiple_files=True,
+            key=f"document_upload_{conversation_key}_{upload_version}",
+            help="Maximum file size: 10 MB per document."
+        )
+
+        # Process uploaded files.
+        for uploaded_file in uploaded_files or []:
+
+            file_hash = hashlib.sha256(
+                uploaded_file.getvalue()
+            ).hexdigest()
+
+            # Check whether this document is already attached.
+            already_uploaded = any(
+                document["id"] == file_hash
+                for document in conversation_documents
+            )
+
+            if already_uploaded:
+                continue
+
+            try:
+                document = extract_document_text(uploaded_file)
+
+                document["id"] = file_hash
+
+                conversation_documents.append(document)
+
+                st.success(f"Uploaded {uploaded_file.name}")
+
+            except Exception as error:
+                st.error(
+                    f"Could not upload {uploaded_file.name}: {error}"
+                )
+
+        # Display attached documents.
+        if conversation_documents:
+
+            st.divider()
+            st.write("**Attached documents**")
+
+            for document in conversation_documents:
+
+                doc_col, remove_col = st.columns([5, 1])
+
+                with doc_col:
+                    st.write(f"📄 {document['name']}")
+
+                with remove_col:
+                    if st.button(
+                        "✕",
+                        key=f"remove_{conversation_key}_{document['id']}",
+                        help="Remove document"
+                    ):
+                        conversation_documents.remove(document)
+
+                        # Reset uploader so removed files aren't
+                        # automatically added again.
+                        st.session_state.upload_versions[
+                            current_task_id
+                        ] = upload_version + 1
+
+                        st.rerun()
+
+    # -----------------------------------------
+    # END DOCUMENT UPLOAD
+    # -----------------------------------------
+
     prompt = st.chat_input("What would you like to work on?")
     if st.session_state.example_prompt:
         prompt = st.session_state.example_prompt

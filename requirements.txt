@@ -2,3 +2,9 @@ streamlit
 openai
 pydantic 
 python-dotenv
+mcp>=1.12,<2
+google-api-python-client>=2,<3
+google-auth>=2,<3
+google-auth-oauthlib>=1,<2
+pypdf
+python-docx
