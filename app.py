@@ -1,8 +1,12 @@
 """Streamlit workspace for the AI Productivity Assistant prototype."""
 
+from html import escape
 from uuid import uuid4
 
 import streamlit as st
+
+# Import the chat service helper.
+from src.chat_service import process_chat
 
 
 st.set_page_config(
@@ -15,24 +19,44 @@ st.set_page_config(
 st.html(
     """
     <style>
-      .app-header { display: flex; align-items: center; gap: 12px; padding: 0 0 16px; border-bottom: 1px solid #e0e5df; }
-      .app-logo { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 10px; background: #365c49; color: white; font: 700 23px/1 system-ui, sans-serif; }
-      .app-header h1 { color: #26372e; font: 650 1rem/1.3 system-ui, sans-serif; margin: 0; }
-      .app-header p { color: #68736b; font: 400 .75rem/1.4 system-ui, sans-serif; margin: 0; }
-      div[role="radiogroup"] { gap: 1.3rem; border-bottom: 1px solid #e0e5df; }
-      div[role="radiogroup"] label { padding: .6rem 0; border-bottom: 2px solid transparent; }
-      div[role="radiogroup"] label:has(input:checked) { border-bottom-color: #365c49; color: #365c49; }
+      :root { --green: #345849; --sage: #EAF0EC; --page: #FAFAF8; --text: #25332D; --muted: #737B76; --border: #E0E4E1; }
+      html, body, [data-testid="stApp"] { background: var(--page); color: var(--text); font-family: Inter, system-ui, sans-serif; }
+      main .block-container { max-width: 800px; padding-top: 5rem; padding-bottom: 7rem; }
+      .app-header { display: flex; align-items: center; gap: 12px; padding: 0 0 18px; }
+      .app-logo { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: 12px; background: var(--green); color: white; font: 700 25px/1 system-ui, sans-serif; }
+      .app-header h1 { color: var(--text); font: 650 1.15rem/1.3 system-ui, sans-serif; margin: 0; }
+      .app-header p { color: var(--muted); font: 400 .85rem/1.4 system-ui, sans-serif; margin: 0; }
+      div[role="radiogroup"] { gap: 1.5rem; border-bottom: 1px solid var(--border); }
+      div[role="radiogroup"] label { padding: .65rem 0; margin: 0; border-bottom: 2px solid transparent; color: var(--muted); }
+      div[role="radiogroup"] label > div:first-child { display: none; }
+      div[role="radiogroup"] label:has(input:checked) { border-bottom-color: var(--green); color: var(--green); }
       .app-welcome { text-align: center; margin: 3.8rem 0 1.9rem; }
-      .app-spark { display: grid; place-items: center; width: 58px; height: 58px; margin: 0 auto 1.25rem; border-radius: 15px; background: #e6eee5; color: #365c49; font: 400 2rem/1 system-ui, sans-serif; }
-      .app-welcome h2 { color: #26372e; font: 650 2.15rem/1.2 system-ui, sans-serif; letter-spacing: -.035em; margin: 0 0 .5rem; }
-      .app-welcome p { color: #68736b; font: 400 .94rem/1.5 system-ui, sans-serif; margin: 0; }
-      .app-suggestion-help { color: #68736b; font: 400 .75rem/1.4 system-ui, sans-serif; margin-top: -.45rem; }
-      .app-footer { text-align: center; color: #78837b; font: 400 .75rem/1.5 system-ui, sans-serif; margin-top: 1.25rem; }
-      .app-section-label { color: #67786b; font: 650 .75rem/1.4 system-ui, sans-serif; letter-spacing: .07em; text-transform: uppercase; margin: 1.8rem 0 .4rem; }
+      .app-spark { display: grid; place-items: center; width: 50px; height: 50px; margin: 0 auto 1rem; border-radius: 13px; background: var(--sage); color: var(--green); font: 400 1.7rem/1 system-ui, sans-serif; }
+      .app-welcome h2 { color: var(--text); font: 650 2rem/1.2 system-ui, sans-serif; letter-spacing: -.035em; margin: 0 0 .5rem; }
+      .app-welcome p { color: var(--muted); font: 400 .95rem/1.5 system-ui, sans-serif; margin: 0; }
+      .app-user-row { display: flex; width: 100%; justify-content: flex-end; margin: 12px 0 24px; }
+      .app-user-bubble { width: fit-content; max-width: 75%; margin-left: auto; padding: 12px 16px; border-radius: 18px; background: var(--sage); color: var(--text); font: 400 16px/1.5 Inter, system-ui, sans-serif; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+      [data-testid="stChatMessage"] { background: transparent; border: 0; box-shadow: none; padding: 0; margin: 0 0 24px; gap: 12px; align-items: flex-start; }
+      [data-testid="stChatMessageContent"] { min-width: 0; margin: 0 !important; padding: 1px 0 0; color: var(--text); font-size: 16px; line-height: 1.55; }
+      [data-testid="chatAvatarIcon-custom"] { flex: 0 0 30px; width: 30px; height: 30px; align-self: flex-start; border: 0; border-radius: 50%; background: var(--green); color: white; }
+      [data-testid="chatAvatarIcon-custom"] svg { fill: white; color: white; }
+      [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] p:first-child { margin-top: 0; }
+      [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] p:last-child { margin-bottom: 0; }
+      [data-testid="stPopOver"] button { color: var(--muted); font-size: .85rem; border: 0; box-shadow: none; }
+      [data-testid="stChatInput"] { min-height: 64px; background: white !important; border: 1px solid var(--border) !important; border-radius: 24px !important; box-shadow: 0 5px 18px #25332d0d !important; overflow: hidden; }
+      [data-testid="stChatInput"]:focus-within { border-color: var(--green) !important; box-shadow: 0 0 0 3px #34584920 !important; }
+      [data-testid="stChatInput"] > div, [data-testid="stChatInput"] [data-baseweb="textarea"] { background: transparent !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+      [data-testid="stChatInput"] textarea { border: 0 !important; outline: 0 !important; box-shadow: none !important; background: transparent !important; padding: 12px 14px !important; color: var(--text); }
+      [data-testid="stChatInputSubmitButton"] { width: 36px; height: 36px; min-width: 36px; margin: 0 12px 12px 0; padding: 0; border: 0; border-radius: 50%; background: var(--green); color: white; }
+      [data-testid="stChatInputSubmitButton"] svg { display: none; }
+      [data-testid="stChatInputSubmitButton"]::after { content: "↑"; font: 700 21px/1 system-ui, sans-serif; color: white; }
+      [data-testid="stChatInputSubmitButton"]:hover { background: #294b3c; color: white; }
+      [data-testid="stStatusWidget"] { visibility: hidden; }
+      .app-section-label { color: var(--muted); font: 650 .75rem/1.4 system-ui, sans-serif; letter-spacing: .07em; text-transform: uppercase; margin: 1.8rem 0 .4rem; }
       .app-integration { padding: .45rem 0; }
-      .app-integration strong { color: #28332b; }
-      .app-integration span { color: #708075; font-size: .82rem; }
-      @media (max-width: 640px) { .app-welcome { margin-top: 2rem; } .app-welcome h2 { font-size: 1.7rem; } }
+      .app-integration strong { color: var(--text); }
+      .app-integration span { color: var(--muted); font-size: .82rem; }
+      @media (max-width: 640px) { main .block-container { padding-top: 4.5rem; padding-left: 1rem; padding-right: 1rem; } .app-welcome { margin-top: 2rem; } .app-welcome h2 { font-size: 1.7rem; } .app-user-bubble { max-width: 88%; } }
     </style>
     """
 )
@@ -45,6 +69,8 @@ if "page" not in st.session_state:
     st.session_state.page = "Conversation"
 if "active_task_id" not in st.session_state:
     st.session_state.active_task_id = None
+if "example_prompt" not in st.session_state:
+    st.session_state.example_prompt = None
 
 
 def show_page(name):
@@ -56,30 +82,33 @@ def open_task(task_id):
     st.session_state.page = "Conversation"
 
 
-def create_task_from_message(message):
-    st.session_state.tasks.append(
-        {"id": str(uuid4()), "title": message[:100], "done": False, "source_message": message}
-    )
-    st.session_state.page = "Tasks"
+def get_ai_reply(message, task_id=None):
+    """Process a message using the AI chat service."""
 
-###########################
-def local_reply(message, task):
-    """Temporary response until the team connects the agent."""
-    if task:
-        return (
-            f"We're working on **{task['title']}**. Tell me what you've done "
-            "or where you're stuck. I can keep this conversation linked to the task."
-        )
-    return (
-        "I saved your message in this conversation. You can create a task from it "
-        "below, then return here to discuss its progress. AI task breakdown is not connected yet."
-    )
+    history = [
+        {"role": item["role"], "content": item["content"]}
+        for item in st.session_state.messages
+        if item["task_id"] == task_id
+    ]
 
-###########################
+    return process_chat(message, history)
+
+
+def save_suggested_task(message, task_index):
+    """Save one confirmed suggestion and remove it from its draft reply."""
+    task = message["suggested_tasks"].pop(task_index)
+    st.session_state.tasks.append({
+        "id": str(uuid4()),
+        "title": task["title"],
+        "done": False,
+        "source_message": message.get("source_message"),
+        "priority": task["priority"],
+        "deadline": task["deadline"],
+        "steps": [{"title": step, "done": False} for step in task["steps"]],
+    })
 
 def send_example(message):
-    st.session_state.messages.append({"role": "user", "content": message, "task_id": None})
-    st.session_state.messages.append({"role": "assistant", "content": local_reply(message, None), "task_id": None})
+    st.session_state.example_prompt = message
 
 
 st.html(
@@ -115,7 +144,12 @@ if page == "Conversation":
         if st.button("Back to general conversation"):
             st.session_state.active_task_id = None
             st.rerun()
-    elif not visible_messages:
+    prompt = st.chat_input("What would you like to work on?")
+    if st.session_state.example_prompt:
+        prompt = st.session_state.example_prompt
+        st.session_state.example_prompt = None
+
+    if not active_task and not visible_messages and not prompt:
         st.html(
             """
             <div class="app-welcome">
@@ -126,46 +160,57 @@ if page == "Conversation":
             """
         )
 
-    for message in visible_messages:
-        with st.chat_message(message["role"]):
-            st.write(message["content"])
-
-    if not active_task:
-        latest = next(
-            (message["content"] for message in reversed(visible_messages) if message["role"] == "user"),
-            None,
+        examples = (
+            ("Plan a project", "Plan my final project"),
+            ("Break down a task", "Break down a big task"),
+            ("Prioritize my day", "Help me decide what to do first"),
         )
-        if latest:
-            st.button("Make this a task", on_click=create_task_from_message, args=(latest,))
+        for column, (label, example) in zip(st.columns(3, gap="small"), examples):
+            with column:
+                st.button(label, key=f"example_{example}", on_click=send_example,
+                          args=(example,), use_container_width=True)
+
+    for index, message in enumerate(visible_messages):
+        role = message["role"]
+        if role == "user":
+            st.html(f'<div class="app-user-row"><div class="app-user-bubble">{escape(message["content"])}</div></div>')
         else:
-            examples = (
-                ("▤  Plan a project", "Create actionable steps", "Plan my final project"),
-                ("☷  Break down a task", "Make big tasks manageable", "Break down a big task"),
-                ("⚑  Prioritize my day", "Focus on what matters", "Help me decide what to do first"),
-            )
-            for column, (label, help_text, example) in zip(st.columns(3, gap="small"), examples):
-                with column:
-                    with st.container(border=True):
-                        st.button(
-                            label,
-                            key=f'example_{example}',
-                            on_click=send_example,
-                            args=(example,),
-                            use_container_width=True,
-                        )
-                        st.html(f'<div class="app-suggestion-help">{help_text}</div>')
+            with st.chat_message("assistant", avatar=":material/auto_awesome:"):
+                st.markdown(message["content"])
+                suggestions = message.get("suggested_tasks", [])
+                if suggestions:
+                    with st.popover("＋ Create task"):
+                        for task_index, task in enumerate(suggestions):
+                            st.markdown(f"**{task['title']}**")
+                            details = [value for value in (task.get("priority"), task.get("deadline")) if value]
+                            if details:
+                                st.caption(" · ".join(details))
+                            for step in task["steps"]:
+                                st.markdown(f"- {step}")
+                            if st.button("Add to my tasks", key=f"approve_task_{index}_{task_index}"):
+                                save_suggested_task(message, task_index)
+                                st.rerun()
 
-    with st.container():
-        prompt = st.chat_input("What would you like to work on?")
     if prompt and prompt.strip():
-        st.session_state.messages.append(
-            {"role": "user", "content": prompt.strip(), "task_id": st.session_state.active_task_id}
-        )
-        st.session_state.messages.append(
-            {"role": "assistant", "content": local_reply(prompt.strip(), active_task), "task_id": st.session_state.active_task_id}
-        )
-        st.rerun()
-    st.html('<div class="app-footer">Plan smarter. Make progress. Stay accountable.</div>')
+        prompt = prompt.strip()
+        task_id = st.session_state.active_task_id
+        st.html(f'<div class="app-user-row"><div class="app-user-bubble">{escape(prompt)}</div></div>')
+        try:
+            with st.chat_message("assistant", avatar=":material/auto_awesome:"):
+                with st.spinner("Thinking..."):
+                    response = get_ai_reply(prompt, task_id)
+
+            st.session_state.messages.append({
+                "role": "user", "content": prompt, "task_id": task_id,
+            })
+            st.session_state.messages.append({
+                "role": "assistant", "content": response.message, "task_id": task_id,
+                "source_message": prompt,
+                "suggested_tasks": [task.model_dump() for task in response.tasks],
+            })
+            st.rerun()
+        except (ValueError, RuntimeError) as error:
+            st.error(str(error))
 
 elif page == "Tasks":
     st.html('<div class="app-section-label">Your plan</div>')
