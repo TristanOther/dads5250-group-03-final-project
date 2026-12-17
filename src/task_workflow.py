@@ -1,0 +1,85 @@
+"""Shared task data operations for the Conversation and Tasks views."""
+
+from datetime import date
+from uuid import uuid4
+
+from .chat_validation import TaskSuggestion
+
+
+def normalize_task_draft(draft):
+    """Apply the same validation to AI suggestions, manual tasks, and edits."""
+    return TaskSuggestion.model_validate(draft)
+
+
+def make_task(draft, source_message=None):
+    value = normalize_task_draft(draft)
+    return {
+        "id": str(uuid4()), "title": value.title, "done": False,
+        "source_message": source_message, "priority": value.priority,
+        "deadline": value.deadline,
+        "steps": [{"id": str(uuid4()), "title": title, "done": False}
+                  for title in value.steps],
+    }
+
+
+def normalize_saved_task(task):
+    """Give older in-session steps stable IDs without changing their content."""
+    task.setdefault("steps", [])
+    task.setdefault("done", False)
+    for step in task["steps"]:
+        step.setdefault("id", str(uuid4()))
+        step.setdefault("done", False)
+    return task
+
+
+def edit_task(task, draft):
+    """Update in place, retaining matching step IDs and completion states."""
+    value = normalize_task_draft(draft)
+    normalize_saved_task(task)
+    remaining = list(task["steps"])
+    steps = []
+    for title in value.steps:
+        match = next((step for step in remaining if step["title"] == title), None)
+        if match is None:
+            steps.append({"id": str(uuid4()), "title": title, "done": False})
+        else:
+            remaining.remove(match)
+            steps.append(match)
+    task.update(title=value.title, priority=value.priority,
+                deadline=value.deadline, steps=steps)
+    if steps:
+        task["done"] = all(step["done"] for step in steps)
+    return task
+
+
+def set_task_done(task, done):
+    normalize_saved_task(task)
+    task["done"] = done
+    for step in task["steps"]:
+        step["done"] = done
+
+
+def set_step_done(task, step_id, done):
+    normalize_saved_task(task)
+    step = next(step for step in task["steps"] if step["id"] == step_id)
+    step["done"] = done
+    task["done"] = all(item["done"] for item in task["steps"])
+
+
+def task_context(task):
+    """Current saved task details for its existing conversation."""
+    normalize_saved_task(task)
+    lines = [f"Task: {task['title']}",
+             f"Priority: {task.get('priority') or 'Not set'}",
+             f"Deadline: {task.get('deadline') or 'No deadline'}",
+             f"Status: {'Completed' if task['done'] else 'In progress'}",
+             "Steps:"]
+    lines.extend(f"- [{'x' if step['done'] else ' '}] {step['title']}"
+                 for step in task["steps"])
+    return "\n".join(lines)
+
+
+def deadline_label(deadline):
+    if not deadline:
+        return "No deadline"
+    return date.fromisoformat(deadline).strftime("%b %-d, %Y")

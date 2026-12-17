@@ -1,14 +1,16 @@
 """Streamlit workspace for the AI Productivity Assistant prototype."""
 
 from html import escape
-from uuid import uuid4
+from datetime import date
 import streamlit as st
 import hashlib
 
 # Import the chat service helper.
 from src.chat_service import process_chat
-from src.chat_validation import TaskSuggestion
 from src.document_service import (extract_document_text, build_document_context)
+from src.task_workflow import (make_task, normalize_saved_task, edit_task,
+                               set_task_done, set_step_done, task_context,
+                               deadline_label)
 
 
 st.set_page_config(
@@ -58,6 +60,16 @@ st.html(
       .app-integration { padding: .45rem 0; }
       .app-integration strong { color: var(--text); }
       .app-integration span { color: var(--muted); font-size: .82rem; }
+      .tasks-subtitle { color: var(--muted); margin: -.3rem 0 1rem; }
+      .task-metric { background: white; border: 1px solid var(--border); border-radius: 14px; padding: 12px 16px; }
+      .task-metric small { color: var(--muted); font-size: .78rem; }
+      .task-metric strong { display: block; color: var(--text); font-size: 1.55rem; line-height: 1.3; }
+      .task-meta { color: var(--muted); font-size: .8rem; margin: -.2rem 0 .45rem; }
+      .task-priority-high, .task-overdue { color: #B45D43; }
+      .task-priority-medium { color: #9A783F; }
+      .task-priority-low { color: var(--green); }
+      [data-testid="stVerticalBlockBorderWrapper"] { border-radius: 14px; }
+      [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stVerticalBlock"] { gap: .45rem; }
       @media (max-width: 640px) { main .block-container { padding-top: 4.5rem; padding-left: 1rem; padding-right: 1rem; } .app-welcome { margin-top: 2rem; } .app-welcome h2 { font-size: 1.7rem; } .app-user-bubble { max-width: 88%; } }
     </style>
     """
@@ -102,6 +114,12 @@ def get_ai_reply(message, task_id=None):
 
     # Convert uploaded documents into AI-readable context.
     document_context = build_document_context(documents)
+    if task_id:
+        task = next((item for item in st.session_state.tasks
+                     if item["id"] == task_id), None)
+        if task:
+            document_context = ("Current saved task context:\n" + task_context(task)
+                                + "\n\n" + document_context)
 
     return process_chat(
         message,
@@ -110,19 +128,76 @@ def get_ai_reply(message, task_id=None):
     )
 
 
+def format_task_reply(suggested_tasks, approved_tasks=()):
+    """Use the task records as the single source for the chat breakdown."""
+    sections = []
+    for label, tasks in (("Suggested", suggested_tasks), ("Saved", approved_tasks)):
+        for task in tasks:
+            parts = [f"**{label} task: {task['title']}**"]
+            steps = [f"{number}. {step['title'] if isinstance(step, dict) else step}"
+                     for number, step in enumerate(task["steps"], 1)]
+            if steps:
+                parts.append("\n".join(steps))
+            details = []
+            if task.get("priority"):
+                details.append(f"Priority: {task['priority']}")
+            if task.get("deadline"):
+                details.append(f"Deadline: {task['deadline']}")
+            if details:
+                parts.append(" · ".join(details))
+            sections.append("\n\n".join(parts))
+    return "\n\n".join(sections)
+
+
 def save_suggested_task(message, task_index, draft):
     """Save a reviewed draft, then remove only that suggestion from the reply."""
-    task = TaskSuggestion.model_validate(draft)
-    st.session_state.tasks.append({
-        "id": str(uuid4()),
-        "title": task.title,
-        "done": False,
-        "source_message": message.get("source_message"),
-        "priority": task.priority,
-        "deadline": task.deadline,
-        "steps": [{"title": step, "done": False} for step in task.steps],
-    })
+    saved = make_task(draft, message.get("source_message"))
+    st.session_state.tasks.append(saved)
     message["suggested_tasks"].pop(task_index)
+    message.setdefault("approved_tasks", []).append(saved)
+    message["content"] = format_task_reply(
+        message["suggested_tasks"], message["approved_tasks"]
+    )
+
+
+def task_form(form_key, initial=None, submit_label="Add to my tasks"):
+    """Use one review form for suggestions, manual creation, and edits."""
+    initial = initial or {}
+    with st.form(form_key):
+        title = st.text_input("Task title", value=initial.get("title", ""))
+        options = ["Not set", "Low", "Medium", "High"]
+        current = initial["priority"].title() if initial.get("priority") else "Not set"
+        priority = st.selectbox("Priority", options, index=options.index(current))
+        deadline = st.text_input("Deadline (YYYY-MM-DD, optional)",
+                                 value=initial.get("deadline") or "")
+        steps = st.text_area("Steps (one per line)", value="\n".join(
+            step["title"] if isinstance(step, dict) else step
+            for step in initial.get("steps", [])))
+        submitted = st.form_submit_button(submit_label)
+    if not submitted:
+        return None
+    return {"title": title, "priority": None if priority == "Not set" else priority.lower(),
+            "deadline": deadline.strip() or None,
+            "steps": [step.strip() for step in steps.splitlines() if step.strip()]}
+
+
+def update_task_checkbox(task):
+    set_task_done(task, st.session_state[f"task_done_{task['id']}"])
+    for step in task["steps"]:
+        st.session_state[f"step_done_{step['id']}"] = step["done"]
+
+
+def update_step_checkbox(task, step_id):
+    set_step_done(task, step_id, st.session_state[f"step_done_{step_id}"])
+    st.session_state[f"task_done_{task['id']}"] = task["done"]
+
+
+def refresh_task_reply(task_id):
+    """Keep a saved suggestion's chat breakdown aligned with later task edits."""
+    for message in st.session_state.messages:
+        if any(item["id"] == task_id for item in message.get("approved_tasks", [])):
+            message["content"] = format_task_reply(
+                message.get("suggested_tasks", []), message["approved_tasks"])
 
 def send_example(message):
     st.session_state.example_prompt = message
@@ -296,31 +371,11 @@ if page == "Conversation":
                 if suggestions:
                     with st.popover("＋ Create task"):
                         for task_index, task in enumerate(suggestions):
-                            with st.form(key=f"review_task_{index}_{task_index}"):
-                                st.caption("Review this suggestion before saving")
-                                title = st.text_input("Task title", value=task["title"])
-                                priority_options = ["Not set", "Low", "Medium", "High"]
-                                current_priority = (task.get("priority") or "Not set").title()
-                                priority = st.selectbox(
-                                    "Priority", priority_options,
-                                    index=priority_options.index(current_priority),
-                                )
-                                deadline = st.text_input(
-                                    "Deadline (YYYY-MM-DD, optional)",
-                                    value=task.get("deadline") or "",
-                                )
-                                steps = st.text_area(
-                                    "Steps (one per line)", value="\n".join(task["steps"]),
-                                )
-                                approved = st.form_submit_button("Add to my tasks")
-                            if approved:
+                            st.caption("Review this suggestion before saving")
+                            draft = task_form(f"review_task_{index}_{task_index}", task)
+                            if draft is not None:
                                 try:
-                                    save_suggested_task(message, task_index, {
-                                        "title": title,
-                                        "priority": None if priority == "Not set" else priority.lower(),
-                                        "deadline": deadline.strip() or None,
-                                        "steps": [step.strip() for step in steps.splitlines() if step.strip()],
-                                    })
+                                    save_suggested_task(message, task_index, draft)
                                 except ValueError:
                                     st.error("Enter a task title and a valid deadline (YYYY-MM-DD), if provided.")
                                 else:
@@ -335,68 +390,108 @@ if page == "Conversation":
                 with st.spinner("Thinking..."):
                     response = get_ai_reply(prompt, task_id)
 
+            suggested_tasks = [task.model_dump() for task in response.tasks]
             st.session_state.messages.append({
                 "role": "user", "content": prompt, "task_id": task_id,
             })
             st.session_state.messages.append({
-                "role": "assistant", "content": response.message, "task_id": task_id,
+                "role": "assistant",
+                "content": (format_task_reply(suggested_tasks)
+                            if suggested_tasks else response.message),
+                "task_id": task_id,
                 "source_message": prompt,
-                "suggested_tasks": [task.model_dump() for task in response.tasks],
+                "suggested_tasks": suggested_tasks,
             })
             st.rerun()
         except (ValueError, RuntimeError) as error:
             st.error(str(error))
 
 elif page == "Tasks":
-    st.html('<div class="app-section-label">Your plan</div>')
-    st.subheader("Tasks")
     tasks = st.session_state.tasks
-    if tasks:
-        for task in tasks:
-            checkbox_key = f'done_{task["id"]}'
-            if checkbox_key in st.session_state:
-                task["done"] = st.session_state[checkbox_key]
-        completed = sum(task["done"] for task in tasks)
-        st.progress(completed / len(tasks), text=f"{completed} of {len(tasks)} tasks completed")
-    else:
-        st.caption("Keep track of your next steps here.")
-
-    with st.form("new_task", clear_on_submit=True):
-        title = st.text_input("Add a task", placeholder="e.g. Prepare the final presentation")
-        submitted = st.form_submit_button("Add task")
-    if submitted:
-        if title.strip():
-            st.session_state.tasks.append(
-                {"id": str(uuid4()), "title": title.strip(), "done": False, "source_message": None}
-            )
-            st.rerun()
-        st.warning("Enter a task name first.")
-
-    if not tasks:
-        st.info("No tasks yet. Add one above or create one from a conversation message.")
     for task in tasks:
-        st.divider()
-        task_col, action_col = st.columns([4, 1], gap="small")
-        with task_col:
-            checked = st.checkbox(task["title"], value=task["done"], key=f'done_{task["id"]}')
-            task["done"] = checked
-            details = ["Completed" if checked else "In progress"]
-            if task.get("priority"):
-                details.append(f"Priority: {task['priority']}")
-            if task.get("deadline"):
-                details.append(f"Due: {task['deadline']}")
-            if task.get("steps"):
-                completed_steps = sum(step.get("done", False) for step in task["steps"])
-                details.append(f"{completed_steps}/{len(task['steps'])} steps")
-            st.caption(" · ".join(details))
-        with action_col:
-            st.button(
-                "Open chat",
-                key=f'discuss_{task["id"]}',
-                on_click=open_task,
-                args=(task["id"],),
-                use_container_width=True,
+        normalize_saved_task(task)
+    st.title("My tasks")
+    st.html('<p class="tasks-subtitle">Turn your plans into progress.</p>')
+    completed = sum(task["done"] for task in tasks)
+    for column, (label, value) in zip(st.columns(3, gap="small"), (
+        ("Total tasks", len(tasks)), ("In progress", len(tasks) - completed),
+        ("Completed", completed),
+    )):
+        with column:
+            st.html(f'<div class="task-metric"><small>{label}</small><strong>{value}</strong></div>')
+    st.caption(f"Overall progress · {completed}/{len(tasks)} completed")
+    st.progress(completed / len(tasks) if tasks else 0)
+
+    with st.popover("＋ Add task"):
+        st.caption("Add a task with the same details available in chat.")
+        draft = task_form("manual_task")
+        if draft is not None:
+            try:
+                tasks.append(make_task(draft))
+            except ValueError as error:
+                st.error(str(error))
+            else:
+                st.rerun()
+
+    selected_filter = st.radio("Show tasks", ("All tasks", "In progress", "Completed"),
+                               key="task_filter", horizontal=True, label_visibility="collapsed")
+    shown = [task for task in tasks if selected_filter == "All tasks" or
+             (task["done"] if selected_filter == "Completed" else not task["done"])]
+    if not shown:
+        st.caption("No tasks in this view. Create one here or from a conversation.")
+    first_active = next((task["id"] for task in tasks if not task["done"]), None)
+    for task in shown:
+        task_id = task["id"]
+        with st.container(border=True):
+            check_col, title_col = st.columns([1, 12], vertical_alignment="center")
+            with check_col:
+                st.checkbox("Complete task", value=task["done"],
+                            key=f"task_done_{task_id}", label_visibility="collapsed",
+                            on_change=update_task_checkbox, args=(task,))
+            with title_col:
+                st.markdown(f"**{escape(task['title'])}**")
+            priority = task.get("priority")
+            priority_class = f"task-priority-{priority}" if priority else ""
+            overdue = bool(task.get("deadline") and not task["done"] and
+                           date.fromisoformat(task["deadline"]) < date.today())
+            deadline_class = "task-overdue" if overdue else ""
+            st.html(
+                '<div class="task-meta">'
+                f'<span class="{priority_class}">⚑ {escape(priority.title()) if priority else "Priority not set"}</span>'
+                ' &nbsp;·&nbsp; '
+                f'<span class="{deadline_class}">▣ {escape(deadline_label(task.get("deadline")))}'
+                f'{" · Overdue" if overdue else ""}</span>'
+                ' &nbsp;·&nbsp; '
+                f'{"Completed" if task["done"] else "In progress"}</div>'
             )
+            steps = task["steps"]
+            done_steps = sum(step["done"] for step in steps)
+            st.progress(done_steps / len(steps) if steps else (1.0 if task["done"] else 0.0))
+            st.caption(f"{done_steps}/{len(steps)} steps" if steps else "No steps")
+            with st.expander("Steps and actions", expanded=task_id == first_active):
+                if steps:
+                    for step in steps:
+                        st.checkbox(step["title"], value=step["done"],
+                                    key=f"step_done_{step['id']}",
+                                    on_change=update_step_checkbox,
+                                    args=(task, step["id"]))
+                else:
+                    st.caption("No steps added yet.")
+                edit_col, chat_col = st.columns(2)
+                with edit_col:
+                    with st.popover("✎ Edit task"):
+                        edited = task_form(f"edit_task_{task_id}", task, "Save changes")
+                        if edited is not None:
+                            try:
+                                edit_task(task, edited)
+                                refresh_task_reply(task_id)
+                            except ValueError as error:
+                                st.error(str(error))
+                            else:
+                                st.rerun()
+                with chat_col:
+                    st.button("▢ Open task chat", key=f"discuss_{task_id}",
+                              on_click=open_task, args=(task_id,))
 
 else:
     st.html('<div class="app-section-label">Connected context</div>')
