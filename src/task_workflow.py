@@ -55,8 +55,9 @@ def edit_task(task, draft):
 def set_task_done(task, done):
     normalize_saved_task(task)
     task["done"] = done
-    for step in task["steps"]:
-        step["done"] = done
+    if done:
+        for step in task["steps"]:
+            step["done"] = True
 
 
 def set_step_done(task, step_id, done):

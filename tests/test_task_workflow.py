@@ -35,6 +35,17 @@ class TaskWorkflowTests(unittest.TestCase):
         set_task_done(task, True)
         self.assertTrue(all(step["done"] for step in task["steps"]))
 
+    def test_reopening_preserves_completed_steps_until_manually_unchecked(self):
+        task = make_task({"title": "Plan launch", "priority": "medium",
+                          "deadline": None, "steps": ["Draft", "Review"]})
+        set_task_done(task, True)
+        set_task_done(task, False)
+        self.assertFalse(task["done"])
+        self.assertEqual([step["done"] for step in task["steps"]], [True, True])
+        set_step_done(task, task["steps"][0]["id"], False)
+        self.assertEqual([step["done"] for step in task["steps"]], [False, True])
+        self.assertFalse(task["done"])
+
 
 if __name__ == "__main__":
     unittest.main()
