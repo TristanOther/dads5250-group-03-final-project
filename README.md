@@ -54,7 +54,7 @@ User message or document
     → later check-in or calendar action (Ana / Evan)
 ```
 
-The proposal calls for structured outputs so a task can move between the agent, UI, and database without each part guessing at the format. Calendar integration is described as a potential feature, not a connection already available.
+The proposal calls for structured outputs so a task can move between the agent, UI, and database without each part guessing at the format. The standalone Calendar tool below is separate from the UI and chat.
 
 ## Current in-memory data shapes
 
@@ -136,7 +136,26 @@ Agree on allowed priority/status values, deadline timezone and format, and wheth
 
 ### 3. Documents and external apps — Tristan + Evan
 
-For document upload, pass document IDs or retrieved text to the agent rather than putting file contents directly into the task record. The team should decide the supported file types and where uploads are stored. For Google Calendar, keep connection status and calendar actions in an integration layer; the UI should show whether it is connected and ask for confirmation before creating or changing an event. No OAuth or calendar API is implemented yet.
+For document upload, pass document IDs or retrieved text to the agent rather than putting file contents directly into the task record. The team should decide the supported file types and where uploads are stored.
+
+## Read-only Google Calendar availability
+
+Run these commands from the repository root with the virtual environment active.
+
+1. Follow the [Google Calendar Python setup guide](https://developers.google.com/workspace/calendar/api/quickstart/python) to enable the Calendar API, configure OAuth consent and create a **Desktop app** client. Add your Google account as a test user if required. Use only `https://www.googleapis.com/auth/calendar.freebusy` for this project.
+2. Create `~/.dads5250` under your home directory. Save the downloaded Desktop client JSON there as `credentials.json`. Keep this directory private and outside the repository.
+3. Run `python -m src.calendar_auth` and complete consent in your browser. The command saves `token.json` beside the credentials. Queries refresh expired tokens automatically. Rerun this command if access is revoked or the client changes.
+4. Adjust the timestamps below to cover a known busy period on your primary calendar. Compare the UTC intervals with your calendar.
+
+```powershell
+python -c "import asyncio; from src.calendar_client import get_calendar_availability as check; print(asyncio.run(check('2027-01-04T09:00:00-05:00', '2027-01-04T17:00:00-05:00')))"
+```
+
+The async helper launches `python -m src.calendar_server` over local stdio. The server exposes one tool, `get_calendar_availability(start, end)`. Both timestamps require a UTC offset or `Z`. The end is exclusive. The tool calls only [FreeBusy query](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) for `primary` and never reads or writes events.
+
+Use `busy` and `free` only when `status` is `ok`. Each list contains UTC start/end pairs within the requested range. A status of `unknown` includes an error code and message and supplies no intervals. Never schedule based on that result.
+
+Run the full offline suite with `python -m unittest discover -s tests`. No Google account or OAuth files are needed.
 
 ## Team responsibilities
 
