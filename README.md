@@ -15,16 +15,23 @@ Assistant replies are fixed placeholder text. Tasks and messages are held in `st
 
 ## Run locally
 
-Use Python 3.10 or newer. From the repository root:
+Use Python 3.10 or newer. From the repository root, run Streamlit with the
+project's virtual environment explicitly so it does not pick up another Python
+installation (such as Anaconda):
 
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m streamlit run app.py
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m streamlit run app.py
 ```
 
-On Windows, replace the activation command with `.venv\Scripts\activate`. Open the local URL printed by Streamlit. Stop the server with `Ctrl+C`. There are no API keys or external accounts required for the current prototype.
+On Windows, use `.venv\Scripts\python.exe` in place of `.venv/bin/python`.
+If the default port is busy, add `--server.port PORT` to the Streamlit command,
+replacing `PORT` with a free local port number.
+Open the local URL printed by Streamlit and stop the server with `Ctrl+C`.
+In an IDE, select `.venv/bin/python` (or `.venv\Scripts\python.exe` on Windows)
+as the project interpreter before using its Run button. The chat agent needs
+`OPENAI_API_KEY` in the environment for live responses.
 
 ## Folder structure
 
