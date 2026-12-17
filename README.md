@@ -136,7 +136,9 @@ Agree on allowed priority/status values, deadline timezone and format, and wheth
 
 ### 3. Documents and external apps — Tristan + Evan
 
-For document upload, pass document IDs or retrieved text to the agent rather than putting file contents directly into the task record. The team should decide the supported file types and where uploads are stored.
+For document upload, PDF, DOCX, TXT, and MD files are accepted in the chat window. Their contents is parsed into text and added to the conversation history to be stored.
+
+... PLACEHHOLDER External apps PLACEHHOLDER...
 
 ## Read-only Google Calendar availability
 

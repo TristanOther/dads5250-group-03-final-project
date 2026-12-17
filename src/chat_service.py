@@ -1,6 +1,6 @@
 
 # Import input/output validation functions.
-from src.chat_validation import validate_input, validate_output
+from src.chat_validation import validate_input, check_scope, validate_output, AgentResponse
 # Import agent prompting function.
 from src.chat_agent import prompt_agent
 
@@ -21,10 +21,25 @@ def process_chat(message, history=None, document_context=""):
 
     try:
         # Step 1: Input validation
-        message, history = validate_input(message, history)
+        message, history = validate_input(message, history, document_context)
 
         if not isinstance(document_context, str):
             raise ValueError("Invalid document context.")
+
+        scope_result = check_scope(message, document_context)
+
+        if not scope_result["in_scope"]:
+            REFUSAL_MESSAGE = (
+                "I'm designed to help with productivity, task management, "
+                "project planning, prioritization, and organizing information. "
+                "I can also help turn uploaded documents into actionable tasks. "
+                "Could you ask me something related to those areas?"
+            )
+            
+            return AgentResponse(
+                message=REFUSAL_MESSAGE,
+                suggested_tasks=[]
+            )
 
         # Step 2: Prompt AI agent
         response = prompt_agent(
