@@ -494,16 +494,70 @@ elif page == "Tasks":
                               on_click=open_task, args=(task_id,))
 
 else:
-    st.html('<div class="app-section-label">Connected context</div>')
-    st.subheader("Integrations")
-    st.caption("Connections described in the project plan will appear here when implemented.")
-    st.divider()
     st.html(
-        '<div class="app-integration"><strong>Documents</strong> &nbsp; <span>Not connected</span></div>'
+        """
+        <style>
+          .integrations-page { color: #25332D; font: 15px/1.6 Inter, system-ui, sans-serif; }
+          .integrations-page * { box-sizing: border-box; }
+          .integrations-intro { margin: 0 0 22px; }
+          .integrations-intro h2 { margin: 0 0 6px; font-size: 28px; line-height: 1.2; letter-spacing: -.7px; }
+          .integrations-tagline { margin: 0 0 10px; color: #737B76; font-size: 14px; }
+          .integrations-description { margin: 0; max-width: 660px; }
+          .integrations-card { margin: 0 0 14px; padding: 20px; background: #FFFFFF; border: 1px solid #E0E4E1; border-radius: 15px; }
+          .integrations-card-head { display: flex; align-items: center; gap: 13px; }
+          .integrations-icon-box { display: grid; place-items: center; flex: none; width: 44px; height: 44px; color: #345849; background: #EAF0EC; border-radius: 11px; font-size: 25px; line-height: 1; }
+          .integrations-card-title { flex: 1; min-width: 0; }
+          .integrations-card-title h3 { margin: 0; font-size: 17px; line-height: 1.4; letter-spacing: -.2px; }
+          .integrations-card-title p { margin: 1px 0 0; color: #737B76; font-size: 13px; }
+          .integrations-read-only { padding: 3px 10px; color: #59635D; background: #F1F2F0; border-radius: 20px; font-size: 12px; white-space: nowrap; }
+          .integrations-card > p { margin: 14px 0 12px; font-size: 14px; }
+          .integrations-benefits-title { margin: 0 0 5px; font-size: 13px; font-weight: 600; }
+          .integrations-benefits { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+          .integrations-benefits li { display: flex; align-items: flex-start; gap: 9px; font-size: 14px; }
+          .integrations-check { flex: none; width: 16px; color: #345849; font-size: 16px; font-weight: 600; line-height: 1.2; }
+          .integrations-note { display: flex; align-items: center; gap: 8px; margin-top: 15px; padding-top: 12px; border-top: 1px solid #E0E4E1; color: #345849; font-size: 13px; }
+          .integrations-paperclip { flex: none; color: #345849; font-size: 15px; line-height: 1; }
+          .integrations-footer { margin: 23px 0 0; color: #737B76; font-size: 12px; text-align: center; }
+          @media (max-width: 480px) {
+            .integrations-card { padding: 16px; }
+            .integrations-intro h2 { font-size: 25px; }
+            .integrations-read-only { padding: 3px 8px; font-size: 11px; }
+          }
+        </style>
+        <section class="integrations-page" aria-label="Integrations overview">
+          <div class="integrations-intro">
+            <h2>Integrations</h2>
+            <p class="integrations-tagline">More context. Smarter planning.</p>
+            <p class="integrations-description">Additional sources of context help your assistant create more realistic and personalized action plans.</p>
+          </div>
+          <section class="integrations-card" aria-labelledby="integrations-documents">
+            <div class="integrations-card-head">
+              <div class="integrations-icon-box" aria-hidden="true">▤</div>
+              <div class="integrations-card-title"><h3 id="integrations-documents">Documents</h3><p>Knowledge &amp; context</p></div>
+            </div>
+            <p>Give your assistant more context by attaching project requirements, assignments, and reference documents.</p>
+            <h4 class="integrations-benefits-title">How it helps</h4>
+            <ul class="integrations-benefits">
+              <li><span class="integrations-check" aria-hidden="true">✓</span>Understand project requirements</li>
+              <li><span class="integrations-check" aria-hidden="true">✓</span>Generate relevant tasks and suggested steps</li>
+            </ul>
+            <div class="integrations-note"><span class="integrations-paperclip" aria-hidden="true">&#128206;&#65038;</span><span>Access through <strong>Attach documents</strong> in Conversation.</span></div>
+          </section>
+          <section class="integrations-card" aria-labelledby="integrations-calendar">
+            <div class="integrations-card-head">
+              <div class="integrations-icon-box" aria-hidden="true">▦</div>
+              <div class="integrations-card-title"><h3 id="integrations-calendar">Google Calendar</h3><p>Scheduling &amp; availability</p></div>
+              <span class="integrations-read-only">Read-only</span>
+            </div>
+            <p>Calendar availability can provide context for task prioritization, deadline suggestions, and realistic planning.</p>
+            <h4 class="integrations-benefits-title">How it helps</h4>
+            <ul class="integrations-benefits">
+              <li><span class="integrations-check" aria-hidden="true">✓</span>Identify available time slots</li>
+              <li><span class="integrations-check" aria-hidden="true">✓</span>Suggest realistic deadlines</li>
+              <li><span class="integrations-check" aria-hidden="true">✓</span>Plan around existing commitments</li>
+            </ul>
+          </section>
+          <p class="integrations-footer">Better context. Better decisions. More achievable plans.</p>
+        </section>
+        """
     )
-    st.write("Use uploaded requirements and project files as context for task planning. Upload is being developed separately.")
-    st.divider()
-    st.html(
-        '<div class="app-integration"><strong>Google Calendar</strong> &nbsp; <span>Not connected</span></div>'
-    )
-    st.write("Calendar availability may help with deadlines and scheduling when this integration is added.")
