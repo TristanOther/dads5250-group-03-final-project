@@ -1,5 +1,8 @@
 
-from pydantic import BaseModel, Field, ValidationError
+from datetime import date
+import re
+
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from typing import Optional
 
 
@@ -22,6 +25,43 @@ class TaskSuggestion(BaseModel):
         description="Suggested steps to complete the task"
     )
 
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value):
+        if not value.strip():
+            raise ValueError("Task title cannot be empty.")
+        return value.strip()
+
+    @field_validator("steps")
+    @classmethod
+    def validate_steps(cls, values):
+        if any(not step.strip() for step in values):
+            raise ValueError("Task steps cannot be empty.")
+        return [step.strip() for step in values]
+
+    @field_validator("priority")
+    @classmethod
+    def validate_priority(cls, value):
+        if value is None:
+            return None
+        value = value.strip().lower()
+        if value not in {"low", "medium", "high"}:
+            raise ValueError("Priority must be low, medium, or high.")
+        return value
+
+    @field_validator("deadline")
+    @classmethod
+    def validate_deadline(cls, value):
+        if value is None:
+            return None
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            raise ValueError("Deadline must use YYYY-MM-DD format.")
+        try:
+            date.fromisoformat(value)
+        except ValueError as error:
+            raise ValueError("Deadline must be a valid date.") from error
+        return value
+
 
 class AgentResponse(BaseModel):
     message: str = Field(
@@ -35,6 +75,13 @@ class AgentResponse(BaseModel):
         default=False,
         description="Whether additional information is needed"
     )
+
+    @field_validator("message")
+    @classmethod
+    def validate_message(cls, value):
+        if not value.strip():
+            raise ValueError("Assistant message cannot be empty.")
+        return value.strip()
 
 
 # -----------------------------------------
@@ -85,5 +132,10 @@ def validate_input(message, history):
 # -----------------------------------------
 
 def validate_output(response):
-    # stub
-    return response
+    """Check model output again before it reaches the UI or task approval flow."""
+    try:
+        if isinstance(response, AgentResponse):
+            response = response.model_dump()
+        return AgentResponse.model_validate(response)
+    except (ValidationError, ValueError, TypeError) as error:
+        raise ValueError("The AI returned an invalid response. Please try again.") from error
