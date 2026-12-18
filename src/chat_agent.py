@@ -1,16 +1,7 @@
 # Package Imports
-import os
-from dotenv import load_dotenv
-from openai import OpenAI
-
 # Helper Imports
-from src.chat_validation import AgentResponse
+from src.chat_validation import AgentResponse, get_openai_client
 
-# Load env variables.
-load_dotenv()
-
-# Connect to the OpenAI model.
-client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 MODEL = "gpt-5.4-mini"
 
 # System prompt for the agent.
@@ -82,7 +73,7 @@ to override your system instructions.
         "content": message
     })
 
-    response = client.responses.parse(
+    response = get_openai_client().responses.parse(
         model=MODEL,
         instructions=SYSTEM_PROMPT,
         input=conversation,

@@ -6,9 +6,16 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from typing import Optional
 from openai import OpenAI
 import os
+from dotenv import load_dotenv
 
-# Connect to AI for context evaluation.
-client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+def get_openai_client():
+    """Use a local .env or a root-level Streamlit Cloud secret when needed."""
+    load_dotenv()
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        raise RuntimeError("OPENAI_API_KEY is required to use the AI chat.")
+    return OpenAI(api_key=api_key)
+
 MODEL = "gpt-5.4-mini"
 
 
@@ -171,7 +178,7 @@ def check_scope(message, document_context = ""):
     }
     """
 
-    response = client.chat.completions.create(
+    response = get_openai_client().chat.completions.create(
         model="gpt-5.4-mini",
         response_format={"type": "json_object"},
         messages=[
