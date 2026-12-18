@@ -1,10 +1,12 @@
 """Offline checks of the classifier contract and the active conversation boundary."""
 
 import json
+import io
 import os
 import subprocess
 import sys
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
@@ -261,3 +263,50 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(self.payload()["history"][0]["content"], "General history")
         self.assertIn("General document", self.payload()["document_context"])
         self.assertNotIn("First task", str(self.payload()))
+
+
+class ChatErrorTests(unittest.TestCase):
+    marker = "SYNTHETIC_PRIVATE_VALUE"
+
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, {
+            "TASK_STORAGE_MODE": "session", "CALENDAR_ENABLED": "false",
+            "PYTHON_DOTENV_DISABLED": "1",
+        }))
+        self.enterContext(patch("src.chat_service.check_scope", return_value={"in_scope": True}))
+        client = self.enterContext(patch("src.chat_agent.get_openai_client"))
+        self.parse = client.return_value.responses.parse
+
+    def assert_safe_error(self, expected, diagnostic):
+        app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=15).run()
+        output = io.StringIO()
+        with redirect_stdout(output), redirect_stderr(output), self.assertLogs("src.chat_service") as logs:
+            app.chat_input[0].set_value("Plan my project").run()
+        self.assertFalse(app.exception)
+        self.assertEqual([error.value for error in app.error], [expected])
+        self.assertEqual([record.getMessage() for record in logs.records], [diagnostic])
+        self.assertIsNone(logs.records[0].exc_info)
+        captured = output.getvalue() + str(logs.output)
+        self.assertNotIn(self.marker, captured)
+        self.assertNotIn("Traceback", captured)
+        self.assertEqual(app.session_state["messages"], [])
+
+    def test_provider_failure_is_safe_in_streamlit_and_logs(self):
+        self.parse.side_effect = RuntimeError("Provider rejected " + self.marker)
+        self.assert_safe_error("The AI assistant encountered an error. Please try again.",
+                               "Chat assistant request failed.")
+
+    def test_structured_parse_failure_hides_generated_values(self):
+        def parse(**kwargs):
+            return kwargs["text_format"].model_validate({
+                "message": "Plan", "tasks": [{"title": "Demo", "priority": self.marker}],
+            })
+
+        self.parse.side_effect = parse
+        self.assert_safe_error("The AI returned an invalid response. Please try again.",
+                               "Chat response parsing or validation failed.")
+
+    def test_invalid_parsed_output_is_also_sanitized(self):
+        self.parse.return_value = SimpleNamespace(output_parsed={"message": [self.marker]})
+        self.assert_safe_error("The AI returned an invalid response. Please try again.",
+                               "Chat response parsing or validation failed.")
