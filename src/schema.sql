@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS task_submissions (
     request_hash TEXT NOT NULL
 );
 
+CREATE INDEX IF NOT EXISTS task_submissions_task_id ON task_submissions(task_id);
+
 -- Only watch data columns so updating the timestamp cannot trigger another update.
 CREATE TRIGGER IF NOT EXISTS tasks_updated_at
 AFTER UPDATE OF title, priority, deadline, status, source_message ON tasks

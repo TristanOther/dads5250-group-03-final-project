@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import database, task_dao
 from .priority_deadline import normalize_priority, validate_deadline
+from .task_dao import TaskEditConflict as TaskEditConflict
 
 
 def _title(value):
@@ -111,6 +112,24 @@ class TaskService:
         return self._create(suggestion, submission_id, "approved")
 
     def edit_task(self, task_id: str, updates: dict) -> dict | None:
+        """Unconditional legacy write. A stale checklist can overwrite newer work.
+
+        Interactive editors should use edit_task_if_current instead.
+        """
+        return self._edit_task(task_id, updates, original=None)
+
+    def edit_task_if_current(self, task_id: str, updates: dict, *, original: dict) -> dict:
+        """Save against an unmodified get_task snapshot captured when editing began.
+
+        Send changed fields only. Omit steps for metadata edits. A supplied steps
+        list replaces the checklist and requires unchanged steps and parent status.
+        On TaskEditConflict, refresh and reconcile the draft before retrying.
+        """
+        if not isinstance(original, dict):
+            raise ValueError("An original task snapshot is required.")
+        return self._edit_task(task_id, updates, original=original)
+
+    def _edit_task(self, task_id, updates, *, original):
         """Patch metadata. Supply steps only to replace the entire ordered list.
 
         Retained steps need their IDs, including on rename. Omitted IDs on new
@@ -131,7 +150,7 @@ class TaskService:
             if not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps):
                 raise ValueError("Use step dictionaries with IDs for existing steps.")
             changes["steps"] = [{**s, "title": _title(s.get("title"))} for s in steps]
-        record = task_dao.edit_task(task_id, changes, self.db_path)
+        record = task_dao.edit_task(task_id, changes, self.db_path, original=original)
         return to_ui_task(record) if record is not None else None
 
     def set_task_done_with_steps(self, task_id: str, done: bool) -> dict | None:

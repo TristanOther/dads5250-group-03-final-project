@@ -18,6 +18,10 @@ _TASK_FIELDS = ("title", "priority", "deadline", "status", "source_message")
 _STEP_FIELDS = ("title", "done")
 
 
+class TaskEditConflict(Exception):
+    """The saved task changed or disappeared while the user was editing it."""
+
+
 def _validate_id(value):
     """Validate a UUID string without changing the caller's identifier."""
     if not isinstance(value, str):
@@ -247,23 +251,41 @@ def _edit_steps(connection, task_id, steps):
     return len(steps) > len(retained)
 
 
-def edit_task(task_id, updates, db_path=None):
-    """Apply metadata and an optional complete ordered checklist in one transaction."""
+def _check_original(current, original, updates):
+    """Compare only the fields this edit could overwrite, under the writer lock."""
+    if current is None:
+        raise TaskEditConflict("This task was deleted. Refresh the task list.")
+    fields = set(updates)
+    if "steps" in fields:
+        # A replacement can reopen the parent. List equality includes order, IDs,
+        # titles and completion, even when several titles are identical.
+        fields.add("status")
+    if not fields.issubset(original):
+        raise ValueError("Incomplete original task snapshot.")
+    if any(current[key] != original[key] for key in fields):
+        raise TaskEditConflict("This task changed. Reload it and review your edits.")
+
+
+def edit_task(task_id, updates, db_path=None, *, original=None):
+    """Atomically edit a task. Omit original only for unconditional writes."""
     _validate_id(task_id)
     fields = ("title", "priority", "deadline")
     if not isinstance(updates, dict) or not updates or updates.keys() - set(fields) - {"steps"}:
         raise ValueError("Expected task title, priority, deadline or steps.")
     metadata = {key: updates[key] for key in fields if key in updates}
     _validate_task_fields(metadata)
+    if original is not None and (not isinstance(original, dict) or original.get("id") != task_id):
+        raise ValueError("The original snapshot must belong to this task.")
     with _transaction(db_path) as connection:
-        current = connection.execute(
-            "SELECT status FROM tasks WHERE id = ?", (task_id,)
-        ).fetchone()
+        records = _read_tasks(connection, task_id)
+        current = records[0] if records else None
+        if original is not None:
+            _check_original(current, original, updates)
         if current is None:
             return None
         if "steps" in updates:
             added = _edit_steps(connection, task_id, updates["steps"])
-            if added and current[0] == "completed":
+            if added and current["status"] == "completed":
                 metadata["status"] = "in_progress"
         if metadata:
             assignments, values = _assignments(metadata, _TASK_FIELDS)
