@@ -6,7 +6,8 @@ import hashlib
 
 # Import the chat service helper.
 from src.chat_service import process_chat
-from src.chat_validation import AgentResponse
+from src import calendar_planning
+from src.chat_validation import AgentResponse, validate_input
 from src.document_service import (extract_document_text, build_document_context)
 from src.task_planning import (PRIORITY_PROMPT, planning_context, ranked_open_tasks,
                                requests_prioritization)
@@ -116,7 +117,7 @@ def get_ai_reply(message, task_id=None):
     history = [
         {"role": item["role"], "content": item["content"]}
         for item in st.session_state.messages
-        if item["task_id"] == task_id
+        if item["task_id"] == task_id and not item.get("calendar")
     ]
 
     # Get documents associated with this conversation.
@@ -171,6 +172,12 @@ for message in st.session_state.messages:
 
 def send_example(message):
     st.session_state.example_prompt = message
+
+
+def request_calendar(message):
+    st.session_state.active_task_id = None
+    show_page("Conversation")
+    send_example(message)
 
 
 st.html(
@@ -339,7 +346,10 @@ if page == "Conversation":
             st.html(f'<div class="app-user-row"><div class="app-user-bubble">{escape(message["content"])}</div></div>')
         else:
             with st.chat_message("assistant", avatar=":material/auto_awesome:"):
-                st.markdown(message["content"])
+                if message.get("calendar"):
+                    st.text(message["content"])
+                else:
+                    st.markdown(message["content"])
                 suggestions = message.get("suggested_tasks", [])
                 if suggestions:
                     with st.popover("＋ Create task"):
@@ -354,18 +364,27 @@ if page == "Conversation":
     if prompt and prompt.strip():
         prompt = prompt.strip()
         task_id = st.session_state.active_task_id
+        request = calendar_planning.calendar_request(prompt)
         st.html(f'<div class="app-user-row"><div class="app-user-bubble">{escape(prompt)}</div></div>')
         try:
             with st.chat_message("assistant", avatar=":material/auto_awesome:"):
                 with st.spinner("Thinking..."):
-                    response = get_ai_reply(prompt, task_id)
+                    if request:
+                        validate_input(prompt, [])
+                        tasks = st.session_state.tasks
+                        if task_id is not None:
+                            tasks = [task for task in tasks if task["id"] == task_id]
+                        response = AgentResponse(message=calendar_planning.calendar_reply(request, tasks))
+                    else:
+                        response = get_ai_reply(prompt, task_id)
 
             suggested_tasks = [task.model_dump() for task in response.tasks]
             st.session_state.messages.append({
-                "role": "user", "content": prompt, "task_id": task_id,
+                "role": "user", "content": prompt, "task_id": task_id, "calendar": bool(request),
             })
             st.session_state.messages.append({
                 "role": "assistant",
+                "calendar": bool(request),
                 "content": (format_task_reply(suggested_tasks)
                             if suggested_tasks else response.message),
                 "task_id": task_id,
@@ -505,11 +524,11 @@ else:
               <div class="integrations-card-title"><h3 id="integrations-calendar">Google Calendar</h3><p>Scheduling &amp; availability</p></div>
               <span class="integrations-read-only">Read-only</span>
             </div>
-            <p>Calendar availability can provide context for task prioritization, deadline suggestions, and realistic planning.</p>
+            <p>Check free time or plan focus blocks for your open tasks. No events are created or changed.</p>
             <h4 class="integrations-benefits-title">How it helps</h4>
             <ul class="integrations-benefits">
               <li><span class="integrations-check" aria-hidden="true">✓</span>Identify available time slots</li>
-              <li><span class="integrations-check" aria-hidden="true">✓</span>Suggest realistic deadlines</li>
+              <li><span class="integrations-check" aria-hidden="true">✓</span>Estimate time for prioritized tasks</li>
               <li><span class="integrations-check" aria-hidden="true">✓</span>Plan around existing commitments</li>
             </ul>
           </section>
@@ -517,3 +536,14 @@ else:
         </section>
         """
     )
+    if calendar_planning.enabled():
+        st.caption("Read-only · 09:00–17:00 local time. Planning sends open task summaries and "
+                   "a focus length limit to the AI. Calendar times stay local.")
+        day = st.radio("Calendar day", ("Today", "Tomorrow"), horizontal=True)
+        check, plan = st.columns(2)
+        check.button("Check availability", on_click=request_calendar,
+                     args=(f"{calendar_planning.CHECK} {day.lower()}",))
+        plan.button("Plan my tasks", on_click=request_calendar,
+                    args=(f"{calendar_planning.PLAN} {day.lower()}",))
+    else:
+        st.caption(calendar_planning.DISABLED)

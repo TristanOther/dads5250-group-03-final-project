@@ -130,8 +130,8 @@ def deadline_is_overdue(deadline):
     return due is not None and due < date.today()
 
 
-def ranking_deadline(value):
-    """Project an aware timestamp onto the host day used by date.today().
+def ranking_deadline(value, zone=None):
+    """Project aware timestamps onto the planning day (host timezone by default).
 
     Naive timestamps and invalid values have no reliable day for ranking.
     This projection is never used to display, validate or store a deadline.
@@ -141,7 +141,7 @@ def ranking_deadline(value):
         if due.tzinfo is None:
             return None
         try:
-            due = due.astimezone().date()
+            due = due.astimezone(zone).date()
         except (OverflowError, OSError, ValueError):
             return None
     return due.isoformat() if due else None
