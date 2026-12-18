@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 .DS_Store
 .streamlit/secrets.toml
+**/.streamlit/secrets.toml
 
 # Environment variables
 .env
@@ -16,7 +17,17 @@ __pycache__/
 *.db-journal
 *.db-wal
 *.db-shm
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+data/
+uploads/
+uploaded_documents/
 
 # Google Calendar credentials
 credentials.json
 token.json
+*service-account*.json
+*oauth*credentials*.json
+*.pem
+*.p12

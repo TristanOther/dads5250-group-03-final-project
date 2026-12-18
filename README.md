@@ -4,18 +4,18 @@ DADS5250 Group 3 final project. The goal is a conversational productivity assist
 
 ## What works now
 
-The current app is an **interactive UI prototype**, not the full AI system:
+The current app supports these local workflows:
 
-1. Use the top navigation to open **Conversation**, **Tasks**, or **Integrations**. In **Conversation**, type into the compact chat input or use a suggested prompt. Messages stay in the current Streamlit session.
-2. Select **Make this a task** to turn that message into a task, or add a task directly in **Tasks**.
-3. Mark a task complete, or select **Open chat** to open a conversation associated with its task ID. The original message is shown when the task came from the general conversation.
-4. **Integrations** shows the planned document and calendar connection points. It does not connect to an external service yet.
+1. Use **Conversation** for AI replies, suggested tasks, and PDF, DOCX, TXT, or MD attachments. The OpenAI API key is needed only when sending a chat message.
+2. Review suggestions before saving them, or add a task directly in **Tasks**. Track completion for tasks and individual steps.
+3. Open a task chat to discuss its saved context. Messages, tasks, and extracted document text are held in the current Streamlit session.
+4. **Integrations** describes document support and the separate read-only Google Calendar tool. The calendar tool is not connected to the hosted UI.
 
-Assistant replies are fixed placeholder text. Tasks and messages are held in `st.session_state`, so restarting or ending the session loses them. The app does not yet generate steps, infer priorities or deadlines, retrieve document content, send reminders, or call an AI agent.
+The SQLite schema and DAO are implemented, but the UI does not currently use them. Session data is lost when the session ends or the app restarts.
 
 ## Run locally
 
-Use Python 3.10 or newer. From the repository root, run Streamlit with the
+Use Python 3.13 (tested locally with 3.13.7). From the repository root, run Streamlit with the
 project's virtual environment explicitly so it does not pick up another Python
 installation (such as Anaconda):
 
@@ -31,23 +31,35 @@ replacing `PORT` with a free local port number.
 Open the local URL printed by Streamlit and stop the server with `Ctrl+C`.
 In an IDE, select `.venv/bin/python` (or `.venv\Scripts\python.exe` on Windows)
 as the project interpreter before using its Run button. The chat agent needs
-`OPENAI_API_KEY` in the environment for live responses.
+`OPENAI_API_KEY` in a local `.env`, environment variable, or local
+`.streamlit/secrets.toml` for live responses. Do not commit either secrets file.
+
+## Deploy on Streamlit Community Cloud
+
+1. Push the deployment branch to GitHub. In Community Cloud, select repository `TristanOther/dads5250-group-03-final-project`, that branch, and main file `app.py`.
+2. In **Advanced settings**, select Python **3.13** and paste the contents of `.streamlit/secrets.toml.example` into **Secrets**, replacing its placeholder with your own OpenAI API key. Keep `OPENAI_API_KEY` at the TOML root; Streamlit exposes root secrets as environment variables. Never commit the real key.
+3. Deploy. The root `requirements.txt` pins Streamlit to `1.68.0` and declares the other Python dependencies. No local credential files or external database are needed to open the app.
+
+The hosted chat needs `OPENAI_API_KEY`; without it, the page and task UI still load, but AI requests cannot run. There are no Google Calendar secrets to configure for the hosted UI. The separate calendar MCP tool uses desktop OAuth files in `~/.dads5250` and a localhost consent flow; it is unavailable on Community Cloud without a separate hosted authentication design. Missing calendar files do not block the app.
+
+**Demo data and privacy:** The UI keeps tasks, conversation history, and extracted document text in `st.session_state`, which is separate for each browser session but has no login or durable identity. Another person using the same browser session can see its data. SQLite is not connected to the UI; its default path is `data/tasks.db` under the repository and the database is created only when `initialize_database()` is called. The DAO has no user ID or access control, so connecting it directly to a public UI would share tasks across users. Community Cloud local files can disappear on restart, redeploy, or instance replacement. Do not use this academic demo for sensitive documents or expect durable task storage.
 
 ## Folder structure
 
 ```text
 .
 ├── app.py                  Streamlit entry point, styles, navigation, and local UI flows
-├── requirements.txt        Python dependencies for the current prototype
+├── requirements.txt        Python dependencies for the hosted app
 ├── .streamlit/
-│   └── config.toml         Streamlit theme colors
+│   ├── config.toml         Streamlit theme colors
+│   └── secrets.toml.example  Placeholder for Cloud secrets
 ├── .gitignore              Local environment and secret-file exclusions
 ├── .codex/
 │   └── changes.md          Local change history
 └── README.md               Setup and integration guide
 ```
 
-`.venv/` is a local virtual environment created by the run instructions and is ignored by Git. As features grow, the agent, task storage, document retrieval, and integrations can move into separate Python modules; those modules do not exist yet.
+`.venv/` is a local virtual environment created by the run instructions and is ignored by Git. Agent, task storage, document parsing, and calendar helper code live in `src/`; the Streamlit UI remains in `app.py`.
 
 ## How the pieces fit together
 
