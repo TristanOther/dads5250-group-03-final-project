@@ -10,6 +10,7 @@ from streamlit.testing.v1 import AppTest
 from src.task_workflow import deadline_is_overdue, deadline_label, make_task
 
 
+@patch.dict("os.environ", {"TASK_STORAGE_MODE": "session"})
 class DeadlineDisplayTests(unittest.TestCase):
     def test_day_without_leading_zero(self):
         self.assertEqual(deadline_label("2026-12-03"), "Dec 3, 2026")

@@ -8,6 +8,7 @@ from streamlit.testing.v1 import AppTest
 from src.chat_validation import AgentResponse, TaskSuggestion
 
 
+@patch.dict("os.environ", {"TASK_STORAGE_MODE": "session"})
 class TaskReviewTests(unittest.TestCase):
     def test_title_edit_after_reopening_keeps_dashboard_and_filters_in_sync(self):
         path = Path(__file__).resolve().parents[1] / "app.py"
@@ -21,6 +22,7 @@ class TaskReviewTests(unittest.TestCase):
             self.assertTrue(app.session_state["tasks"][0]["done"])
             app.checkbox[0].uncheck().run()
             self.assertEqual([box.value for box in app.checkbox], [False, True, True, True])
+            app.button(key="edit_" + app.session_state["tasks"][0]["id"]).click().run()
             app.text_input[2].set_value("Final report")
             next(button for button in app.button if button.label == "Save changes").click().run()
             self.assertFalse(app.exception)
@@ -84,14 +86,15 @@ class TaskReviewTests(unittest.TestCase):
             self.assertFalse(app.exception)
             self.assertEqual([item.label for item in app.checkbox[1:]],
                              ["Outline", "Create slides"])
-            self.assertEqual(app.text_input[2].value, "Make final slides")
-            self.assertEqual(app.text_input[3].value, "2026-12-20")
             app.checkbox[1].check().run()
             self.assertTrue(app.session_state["tasks"][0]["steps"][0]["done"])
             self.assertFalse(app.session_state["tasks"][0]["done"])
+            app.button(key="edit_" + saved[0]["id"]).click().run()
+            self.assertEqual(app.text_input[2].value, "Make final slides")
+            self.assertEqual(app.text_input[3].value, "2026-12-20")
             app.text_input[2].set_value("Final demo slides")
-            app.text_area[1].set_value("Outline\nRehearse demo")
-            app.button[1].click().run()
+            app.text_input[5].set_value("Rehearse demo")
+            next(button for button in app.button if button.label == "Save changes").click().run()
             self.assertEqual(len(app.session_state["tasks"]), 1)
             updated = app.session_state["tasks"][0]
             self.assertEqual(updated["id"], saved[0]["id"])
@@ -100,7 +103,7 @@ class TaskReviewTests(unittest.TestCase):
                              ["Outline", "Rehearse demo"])
             self.assertTrue(updated["steps"][0]["done"])
             self.assertFalse(updated["steps"][1]["done"])
-            app.button[2].click().run()
+            app.button(key="discuss_" + updated["id"]).click().run()
             self.assertEqual(app.radio[0].value, "Conversation")
             self.assertEqual(app.session_state["active_task_id"], updated["id"])
             with patch("src.chat_service.process_chat", return_value=AgentResponse(message="OK")) as process:

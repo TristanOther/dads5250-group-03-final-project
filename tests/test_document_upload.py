@@ -16,7 +16,7 @@ APP = Path(__file__).resolve().parents[1] / "app.py"
 class DocumentUploadTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ, {
-            "OPENAI_API_KEY": "offline-test", "PYTHON_DOTENV_DISABLED": "1",
+            "TASK_STORAGE_MODE": "session", "OPENAI_API_KEY": "offline-test", "PYTHON_DOTENV_DISABLED": "1",
         }))
         self.chat = self.enterContext(patch("src.chat_service.process_chat"))
         self.chat.return_value = AgentResponse(message="Ready.")

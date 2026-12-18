@@ -7,8 +7,8 @@ import hashlib
 # Import the chat service helper.
 from src.chat_service import process_chat
 from src.document_service import (extract_document_text, build_document_context)
-from src.task_workflow import (make_task, normalize_saved_task, edit_task,
-                               set_task_done, set_step_done, task_context,
+from src.task_ui import (begin_edit, completion_checkbox, creation_form, load_tasks, task_editor)
+from src.task_workflow import (normalize_saved_task, task_context,
                                deadline_is_overdue, deadline_label)
 
 
@@ -148,55 +148,15 @@ def format_task_reply(suggested_tasks, approved_tasks=()):
     return "\n\n".join(sections)
 
 
-def save_suggested_task(message, task_index, draft):
-    """Save a reviewed draft, then remove only that suggestion from the reply."""
-    saved = make_task(draft, message.get("source_message"))
-    st.session_state.tasks.append(saved)
-    message["suggested_tasks"].pop(task_index)
-    message.setdefault("approved_tasks", []).append(saved)
-    message["content"] = format_task_reply(
-        message["suggested_tasks"], message["approved_tasks"]
-    )
+service = load_tasks()
+saved_by_id = {task["id"]: task for task in st.session_state.tasks}
+for message in st.session_state.messages:
+    if message.get("approved_tasks"):
+        approved = [saved_by_id[item["id"]] for item in message["approved_tasks"]
+                    if item["id"] in saved_by_id]
+        message["approved_tasks"] = approved
+        message["content"] = format_task_reply(message["suggested_tasks"], approved)
 
-
-def task_form(form_key, initial=None, submit_label="Add to my tasks"):
-    """Use one review form for suggestions, manual creation, and edits."""
-    initial = initial or {}
-    with st.form(form_key):
-        title = st.text_input("Task title", value=initial.get("title", ""))
-        options = ["Not set", "Low", "Medium", "High"]
-        current = initial["priority"].title() if initial.get("priority") else "Not set"
-        priority = st.selectbox("Priority", options, index=options.index(current))
-        deadline = st.text_input("Deadline (YYYY-MM-DD, optional)",
-                                 value=initial.get("deadline") or "")
-        steps = st.text_area("Steps (one per line)", value="\n".join(
-            step["title"] if isinstance(step, dict) else step
-            for step in initial.get("steps", [])))
-        submitted = st.form_submit_button(submit_label)
-    if not submitted:
-        return None
-    return {"title": title, "priority": None if priority == "Not set" else priority.lower(),
-            "deadline": deadline.strip() or None,
-            "steps": [step.strip() for step in steps.splitlines() if step.strip()]}
-
-
-def update_task_checkbox(task):
-    set_task_done(task, st.session_state[f"task_done_{task['id']}"])
-    for step in task["steps"]:
-        st.session_state[f"step_done_{step['id']}"] = step["done"]
-
-
-def update_step_checkbox(task, step_id):
-    set_step_done(task, step_id, st.session_state[f"step_done_{step_id}"])
-    st.session_state[f"task_done_{task['id']}"] = task["done"]
-
-
-def refresh_task_reply(task_id):
-    """Keep a saved suggestion's chat breakdown aligned with later task edits."""
-    for message in st.session_state.messages:
-        if any(item["id"] == task_id for item in message.get("approved_tasks", [])):
-            message["content"] = format_task_reply(
-                message.get("suggested_tasks", []), message["approved_tasks"])
 
 def send_example(message):
     st.session_state.example_prompt = message
@@ -232,6 +192,9 @@ if page == "Conversation":
         st.subheader(active_task["title"])
         if active_task["source_message"]:
             st.caption(f'Created from your message: “{active_task["source_message"]}”')
+    elif st.session_state.active_task_id is not None:
+        st.warning("This task is no longer available.")
+    if st.session_state.active_task_id is not None:
         if st.button("Back to general conversation"):
             st.session_state.active_task_id = None
             st.rerun()
@@ -359,7 +322,7 @@ if page == "Conversation":
                 st.button(label, key=f"example_{example}", on_click=send_example,
                           args=(example,), use_container_width=True)
 
-    for index, message in enumerate(visible_messages):
+    for message in visible_messages:
         role = message["role"]
         if role == "user":
             st.html(f'<div class="app-user-row"><div class="app-user-bubble">{escape(message["content"])}</div></div>')
@@ -371,14 +334,11 @@ if page == "Conversation":
                     with st.popover("＋ Create task"):
                         for task_index, task in enumerate(suggestions):
                             st.caption("Review this suggestion before saving")
-                            draft = task_form(f"review_task_{index}_{task_index}", task)
-                            if draft is not None:
-                                try:
-                                    save_suggested_task(message, task_index, draft)
-                                except ValueError:
-                                    st.error("Enter a task title and a valid deadline (YYYY-MM-DD), if provided.")
-                                else:
-                                    st.rerun()
+                            saved = creation_form(service, task, message.get("source_message"))
+                            if saved is not None:
+                                suggestions.pop(task_index)
+                                message.setdefault("approved_tasks", []).append(saved)
+                                st.rerun()
 
     if prompt and prompt.strip():
         prompt = prompt.strip()
@@ -423,15 +383,10 @@ elif page == "Tasks":
 
     with st.popover("＋ Add task"):
         st.caption("Add a task with the same details available in chat.")
-        draft = task_form("manual_task")
-        if draft is not None:
-            try:
-                tasks.append(make_task(draft))
-            except ValueError as error:
-                st.error(str(error))
-            else:
-                st.rerun()
+        if creation_form(service) is not None:
+            st.rerun()
 
+    task_editor(service, tasks)
     selected_filter = st.radio("Show tasks", ("All tasks", "In progress", "Completed"),
                                key="task_filter", horizontal=True, label_visibility="collapsed")
     shown = [task for task in tasks if selected_filter == "All tasks" or
@@ -444,9 +399,7 @@ elif page == "Tasks":
         with st.container(border=True):
             check_col, title_col = st.columns([1, 12], vertical_alignment="center")
             with check_col:
-                st.checkbox("Complete task", value=task["done"],
-                            key=f"task_done_{task_id}", label_visibility="collapsed",
-                            on_change=update_task_checkbox, args=(task,))
+                completion_checkbox(task)
             with title_col:
                 st.markdown(f"**{escape(task['title'])}**")
             priority = task.get("priority")
@@ -469,24 +422,13 @@ elif page == "Tasks":
             with st.expander("Steps and actions", expanded=task_id == first_active):
                 if steps:
                     for step in steps:
-                        st.checkbox(step["title"], value=step["done"],
-                                    key=f"step_done_{step['id']}",
-                                    on_change=update_step_checkbox,
-                                    args=(task, step["id"]))
+                        completion_checkbox(task, step)
                 else:
                     st.caption("No steps added yet.")
                 edit_col, chat_col = st.columns(2)
                 with edit_col:
-                    with st.popover("✎ Edit task"):
-                        edited = task_form(f"edit_task_{task_id}", task, "Save changes")
-                        if edited is not None:
-                            try:
-                                edit_task(task, edited)
-                                refresh_task_reply(task_id)
-                            except ValueError as error:
-                                st.error(str(error))
-                            else:
-                                st.rerun()
+                    st.button("✎ Edit task", key=f"edit_{task_id}", on_click=begin_edit,
+                              args=(task,), disabled="task_editor" in st.session_state)
                 with chat_col:
                     st.button("▢ Open task chat", key=f"discuss_{task_id}",
                               on_click=open_task, args=(task_id,))
