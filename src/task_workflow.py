@@ -128,3 +128,20 @@ def deadline_is_overdue(deadline):
     if isinstance(due, datetime):
         return due.tzinfo is not None and due < datetime.now(timezone.utc)
     return due is not None and due < date.today()
+
+
+def ranking_deadline(value, zone=None):
+    """Project aware timestamps onto the planning day (host timezone by default).
+
+    Naive timestamps and invalid values have no reliable day for ranking.
+    This projection is never used to display, validate or store a deadline.
+    """
+    due = _saved_deadline(value)
+    if isinstance(due, datetime):
+        if due.tzinfo is None:
+            return None
+        try:
+            due = due.astimezone(zone).date()
+        except (OverflowError, OSError, ValueError):
+            return None
+    return due.isoformat() if due else None

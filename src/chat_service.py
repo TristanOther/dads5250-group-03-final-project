@@ -4,7 +4,7 @@ from src.chat_validation import validate_input, check_scope, validate_output, Ag
 # Import agent prompting function.
 from src.chat_agent import prompt_agent
 
-def process_chat(message, history=None, document_context=""):
+def process_chat(message, history=None, document_context="", *, planning_context=None):
     """
     Main chat helper function.
     Processes chat message with optional document upload.
@@ -16,7 +16,9 @@ def process_chat(message, history=None, document_context=""):
         4. Return validated response
     """
 
-    if history is None:
+    if planning_context is not None:
+        history, document_context = [], ""
+    elif history is None:
         history = []
 
     try:
@@ -42,11 +44,10 @@ def process_chat(message, history=None, document_context=""):
             )
 
         # Step 2: Prompt AI agent
-        response = prompt_agent(
-            message,
-            history,
-            document_context
-        )
+        if planning_context is not None:
+            response = prompt_agent(message, history, planning_context=planning_context)
+        else:
+            response = prompt_agent(message, history, document_context)
 
         # Step 3: Output validation
         response = validate_output(response)
