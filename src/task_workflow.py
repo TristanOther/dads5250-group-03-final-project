@@ -1,6 +1,6 @@
 """Shared task data operations for the Conversation and Tasks views."""
 
-from datetime import date
+from datetime import date, datetime, timezone
 from uuid import uuid4
 
 from .chat_validation import TaskSuggestion
@@ -80,7 +80,33 @@ def task_context(task):
     return "\n".join(lines)
 
 
+def _saved_deadline(value):
+    """Read stored dates or legacy timestamps without changing draft validation."""
+    if not isinstance(value, str):
+        return None
+    try:
+        if "T" in value or " " in value:
+            timestamp = value[:-1] + "+00:00" if value.endswith("Z") else value
+            return datetime.fromisoformat(timestamp)
+        day = date.fromisoformat(value)
+        return day if day.isoformat() == value else None
+    except ValueError:
+        return None
+
+
 def deadline_label(deadline):
-    if not deadline:
+    if deadline is None or deadline == "":
         return "No deadline"
-    return date.fromisoformat(deadline).strftime("%b %-d, %Y")
+    due = _saved_deadline(deadline)
+    if due is None:
+        return "Invalid deadline"
+    if isinstance(due, datetime):
+        return deadline
+    return f"{due:%b} {due.day}, {due.year:04d}"
+
+
+def deadline_is_overdue(deadline):
+    due = _saved_deadline(deadline)
+    if isinstance(due, datetime):
+        return due.tzinfo is not None and due < datetime.now(timezone.utc)
+    return due is not None and due < date.today()

@@ -1,7 +1,6 @@
 """Streamlit workspace for the AI Productivity Assistant prototype."""
 
 from html import escape
-from datetime import date
 import streamlit as st
 import hashlib
 
@@ -10,7 +9,7 @@ from src.chat_service import process_chat
 from src.document_service import (extract_document_text, build_document_context)
 from src.task_workflow import (make_task, normalize_saved_task, edit_task,
                                set_task_done, set_step_done, task_context,
-                               deadline_label)
+                               deadline_is_overdue, deadline_label)
 
 
 st.set_page_config(
@@ -452,8 +451,7 @@ elif page == "Tasks":
                 st.markdown(f"**{escape(task['title'])}**")
             priority = task.get("priority")
             priority_class = f"task-priority-{priority}" if priority else ""
-            overdue = bool(task.get("deadline") and not task["done"] and
-                           date.fromisoformat(task["deadline"]) < date.today())
+            overdue = not task["done"] and deadline_is_overdue(task.get("deadline"))
             deadline_class = "task-overdue" if overdue else ""
             st.html(
                 '<div class="task-meta">'
