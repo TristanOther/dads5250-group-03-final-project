@@ -83,19 +83,24 @@ class TaskService:
     def initialize(self) -> None:
         database.initialize_database(self.db_path)
 
-    def _create(self, task):
-        return to_ui_task(task_dao.create_task(to_dao_task(task), self.db_path))
+    def _create(self, task, submission_id, kind):
+        return to_ui_task(task_dao.create_task(
+            to_dao_task(task), self.db_path, submission_id=submission_id, creation_kind=kind
+        ))
 
-    def create_manual_task(self, title: str, *, priority=None, deadline=None, steps=None) -> dict:
+    def create_manual_task(self, title: str, *, priority=None, deadline=None, steps=None,
+                           submission_id: str | None = None) -> dict:
+        """Reuse a submission UUID only for retries of the same manual request."""
         return self._create({
             "title": title,
             "priority": priority,
             "deadline": deadline,
             "steps": [] if steps is None else steps,
-        })
+        }, submission_id, "manual")
 
     def create_approved_task(self, suggestion: dict, *, approved: bool = False,
-                             source_message: str | None = None) -> dict:
+                             source_message: str | None = None,
+                             submission_id: str | None = None) -> dict:
         """Require a separate affirmative decision, never a flag inside the draft."""
         if approved is not True:
             raise ValueError("Explicit approval is required.")
@@ -103,7 +108,43 @@ class TaskService:
             raise ValueError("Expected a reviewed task dictionary.")
         if source_message is not None:
             suggestion = {**suggestion, "source_message": source_message}
-        return self._create(suggestion)
+        return self._create(suggestion, submission_id, "approved")
+
+    def edit_task(self, task_id: str, updates: dict) -> dict | None:
+        """Patch metadata. Supply steps only to replace the entire ordered list.
+
+        Retained steps need their IDs, including on rename. Omitted IDs on new
+        rows request insertion. Completion on retained rows comes from SQLite.
+        Omit an unchanged legacy deadline. Explicit None clears priority or date.
+        """
+        if not isinstance(updates, dict):
+            raise ValueError("Expected a task edit dictionary.")
+        changes = updates.copy()
+        if "title" in changes:
+            changes["title"] = _title(changes["title"])
+        if "priority" in changes:
+            changes["priority"] = normalize_priority(changes["priority"])
+        if "deadline" in changes:
+            changes["deadline"] = validate_deadline(changes["deadline"])
+        if "steps" in changes:
+            steps = changes["steps"]
+            if not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps):
+                raise ValueError("Use step dictionaries with IDs for existing steps.")
+            changes["steps"] = [{**s, "title": _title(s.get("title"))} for s in steps]
+        record = task_dao.edit_task(task_id, changes, self.db_path)
+        return to_ui_task(record) if record is not None else None
+
+    def set_task_done_with_steps(self, task_id: str, done: bool) -> dict | None:
+        """Complete all steps on check, preserving them on reopen."""
+        record = task_dao.set_coordinated_completion(task_id, done, self.db_path)
+        return to_ui_task(record) if record is not None else None
+
+    def set_step_done_with_parent(self, task_id: str, step_id: str, done: bool) -> dict | None:
+        """Complete on the last step transition or reopen when a step is unchecked."""
+        if step_id is None:
+            raise ValueError("A step ID is required.")
+        record = task_dao.set_coordinated_completion(task_id, done, self.db_path, step_id=step_id)
+        return to_ui_task(record) if record is not None else None
 
     def get_task(self, task_id: str) -> dict | None:
         record = task_dao.get_task(task_id, self.db_path)

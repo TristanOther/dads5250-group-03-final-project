@@ -22,6 +22,13 @@ CREATE TABLE IF NOT EXISTS steps (
     UNIQUE (task_id, position)
 );
 
+-- Keep the original request identity across edits and prevent a retry after deletion.
+CREATE TABLE IF NOT EXISTS task_submissions (
+    submission_id TEXT PRIMARY KEY NOT NULL,
+    task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+    request_hash TEXT NOT NULL
+);
+
 -- Only watch data columns so updating the timestamp cannot trigger another update.
 CREATE TRIGGER IF NOT EXISTS tasks_updated_at
 AFTER UPDATE OF title, priority, deadline, status, source_message ON tasks

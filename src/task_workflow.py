@@ -1,5 +1,6 @@
 """Shared task data operations for the Conversation and Tasks views."""
 
+from collections import Counter
 from datetime import date, datetime, timezone
 from uuid import uuid4
 
@@ -34,21 +35,38 @@ def normalize_saved_task(task):
 
 def edit_task(task, draft):
     """Update in place, retaining matching step IDs and completion states."""
+    if isinstance(draft, dict):
+        draft = {
+            "title": task["title"], "priority": task.get("priority"),
+            "deadline": task.get("deadline"),
+            "steps": [step["title"] for step in task.get("steps", [])],
+            **draft,
+        }
     value = normalize_task_draft(draft)
     normalize_saved_task(task)
     remaining = list(task["steps"])
+    # The text form cannot identify which duplicate line retained its progress.
+    before = Counter(step["title"] for step in remaining)
+    after = Counter(value.steps)
+    for step in remaining:
+        title = step["title"]
+        if step["done"] and after[title] and before[title] != after[title]:
+            raise ValueError(f"Cannot identify which '{title}' step should keep its progress.")
     steps = []
+    added = False
     for title in value.steps:
         match = next((step for step in remaining if step["title"] == title), None)
         if match is None:
+            added = True
             steps.append({"id": str(uuid4()), "title": title, "done": False})
         else:
             remaining.remove(match)
             steps.append(match)
     task.update(title=value.title, priority=value.priority,
                 deadline=value.deadline, steps=steps)
-    if steps:
-        task["done"] = all(step["done"] for step in steps)
+    # Only an explicit step check can complete an open task.
+    if added:
+        task["done"] = False
     return task
 
 

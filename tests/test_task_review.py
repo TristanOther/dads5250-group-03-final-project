@@ -9,6 +9,34 @@ from src.chat_validation import AgentResponse, TaskSuggestion
 
 
 class TaskReviewTests(unittest.TestCase):
+    def test_title_edit_after_reopening_keeps_dashboard_and_filters_in_sync(self):
+        path = Path(__file__).resolve().parents[1] / "app.py"
+        with patch("src.chat_service.process_chat") as chat:
+            app = AppTest.from_file(str(path), default_timeout=15).run()
+            app.radio[0].set_value("Tasks").run()
+            app.text_input[0].set_value("Report")
+            app.text_area[0].set_value("Draft\nReview\nPublish")
+            app.button[0].click().run()
+            app.checkbox[0].check().run()
+            self.assertTrue(app.session_state["tasks"][0]["done"])
+            app.checkbox[0].uncheck().run()
+            self.assertEqual([box.value for box in app.checkbox], [False, True, True, True])
+            app.text_input[2].set_value("Final report")
+            next(button for button in app.button if button.label == "Save changes").click().run()
+            self.assertFalse(app.exception)
+            task, = app.session_state["tasks"]
+            self.assertEqual(task["title"], "Final report")
+            self.assertFalse(task["done"])
+            self.assertTrue(any("0/1 completed" in text.value for text in app.caption))
+            self.assertEqual([box.value for box in app.checkbox], [False, True, True, True])
+            app.radio(key="task_filter").set_value("Completed").run()
+            self.assertFalse(app.exception)
+            self.assertEqual(len(app.checkbox), 0)
+            app.radio(key="task_filter").set_value("In progress").run()
+            self.assertFalse(app.exception)
+            self.assertEqual([box.value for box in app.checkbox], [False, True, True, True])
+            chat.assert_not_called()
+
     def test_draft_requires_confirmation_and_saves_edits(self):
         response = AgentResponse(
             message="First write a report, then send an email.",
