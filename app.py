@@ -6,7 +6,10 @@ import hashlib
 
 # Import the chat service helper.
 from src.chat_service import process_chat
+from src.chat_validation import AgentResponse
 from src.document_service import (extract_document_text, build_document_context)
+from src.task_planning import (PRIORITY_PROMPT, planning_context, ranked_open_tasks,
+                               requests_prioritization)
 from src.task_ui import (begin_edit, completion_checkbox, creation_form, load_tasks, task_editor)
 from src.task_workflow import (normalize_saved_task, task_context,
                                deadline_is_overdue, deadline_label)
@@ -101,6 +104,14 @@ def open_task(task_id):
 
 def get_ai_reply(message, task_id=None):
     """Process a message using the AI chat service."""
+
+    if task_id is None and requests_prioritization(message):
+        context = planning_context(st.session_state.tasks)
+        if context is None:
+            return AgentResponse(
+                message="No open tasks to prioritize. Add a task or approve a suggestion first."
+            )
+        return process_chat(message, [], "", planning_context=context)
 
     history = [
         {"role": item["role"], "content": item["content"]}
@@ -315,7 +326,7 @@ if page == "Conversation":
         examples = (
             ("Plan a project", "Plan my final project"),
             ("Break down a task", "Break down a big task"),
-            ("Prioritize my day", "Help me decide what to do first"),
+            ("Prioritize my day", PRIORITY_PROMPT),
         )
         for column, (label, example) in zip(st.columns(3, gap="small"), examples):
             with column:
@@ -387,8 +398,13 @@ elif page == "Tasks":
             st.rerun()
 
     task_editor(service, tasks)
-    selected_filter = st.radio("Show tasks", ("All tasks", "In progress", "Completed"),
-                               key="task_filter", horizontal=True, label_visibility="collapsed")
+    filters, sorting = st.columns([2, 1], vertical_alignment="center")
+    selected_filter = filters.radio("Show tasks", ("All tasks", "In progress", "Completed"),
+                                    key="task_filter", horizontal=True, label_visibility="collapsed")
+    order = sorting.selectbox("Task order", ("Default order", "Recommended order"),
+                              key="task_order", label_visibility="collapsed")
+    if order == "Recommended order":
+        tasks = ranked_open_tasks(tasks) + [task for task in tasks if task["done"]]
     shown = [task for task in tasks if selected_filter == "All tasks" or
              (task["done"] if selected_filter == "Completed" else not task["done"])]
     if not shown:
