@@ -4,21 +4,21 @@ DADS5250 Group 3 final project. The goal is a conversational productivity assist
 
 ## What works now
 
-1. Use **Conversation** for AI replies, suggested tasks, and PDF, DOCX, TXT, or MD attachments. Review and edit suggestions in **Create task** before choosing **Add to my tasks**.
-2. Add or edit tasks in **Tasks**, track individual steps, filter by completion, and switch between **Default order** and **Recommended order**.
-3. Open a task chat to discuss its current details. For advice based on saved open tasks, choose **Prioritize my day** on the welcome screen or type "Prioritize my tasks" in general chat.
-4. With local Google Calendar enabled, use **Integrations** to check availability or request a suggested work plan. The integration is read-only.
+1. Use the **Conversation** tab to converse with the personal assistant about tasks; upload PDF, DOCX, TXT, or MD attachments; and receive recommendations on how to proceed. Review and edit suggestions with the **Create Task** button before choosing **Add to my tasks** to save them.
+2. Add or edit tasks in **Tasks** tab, track individual steps, filter by completion, and switch between **Default order** and **Recommended order**.
+3. Open a task chat to discuss its status. For advice based on saved open tasks, choose **Prioritize my day** on the welcome screen or type **Prioritize my tasks** in the chat.
+4. With local Google Calendar enabled, use the **Integrations** tab to check availability or request a suggested work plan. Integration access for the assistant is read-only.
 
 | Capability | Default local and hosted settings | Optional local settings |
 | --- | --- | --- |
 | Tasks and progress | Separate Streamlit session per visitor | SQLite persistence across restarts |
 | Messages and uploaded document context | Current session only | Current session only |
-| AI chat and prioritization | Requires an OpenAI API key | Same |
+| AI chat and prioritization | Requires an OpenAI API key | Requires an OpenAI API key |
 | Google Calendar | Disabled | Desktop OAuth for the primary calendar |
 
 Manual task management and recommended ordering work without API credentials.
 
-## Run locally
+## How to Run locally
 
 Streamlit 1.68.0 requires Python 3.11 or newer. Python 3.13 matches the deployment
 instructions below. The app has been tested locally with Python 3.13.7, and
@@ -190,6 +190,6 @@ On macOS or Linux, run `.venv/bin/python -B -m unittest discover -s tests -v`.
 
 ## Team responsibilities
 
-- **Ana:** Streamlit setup, task breakdown with the user, progress check-ins, and output validation.
-- **Tristan:** Chat window, input validation, document upload, repository coordination, and technical report draft.
-- **Evan:** Task storage, priorities and deadlines, external integrations, and system validation.
+- **Ana:** Streamlit setup, task breakdown with the user, progress check-ins, output validation, and demo video draft.
+- **Tristan:** Chat service, input validation, document upload, repository coordination, and technical report draft.
+- **Evan:** Persistent task storage, priorities and deadlines, external integrations, and system validation.
